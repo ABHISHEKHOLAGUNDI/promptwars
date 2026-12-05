@@ -51,14 +51,14 @@ const PANIC_DEMANDS: { id: string; label: string; phrase: string }[] = [
 ];
 
 const LIVE_RADAR_RULES: { id: string; label: string; regex: RegExp }[] = [
-  { id: 'urgency', label: 'Urgency / Deadline', regex: /\b(within\s*\d+|immediately|right now|urgent|last warning|arrest warrant|account.*block)\b/i },
-  { id: 'secrecy', label: 'Isolation / Secrecy', regex: /\b(do not hang up|don't hang up|keep camera|tell anyone|secret|confidential)\b/i },
+  { id: 'urgency', label: 'Urgency / Deadline', regex: /\b(within\s*\d+|immediately|right now|last warning|arrest warrant|account.*block|turant|band ho jayega)\b/i },
+  { id: 'secrecy', label: 'Isolation / Secrecy', regex: /\b(do not hang up|don't hang up|keep camera|tell anyone|secret|confidential|mat batana)\b/i },
   { id: 'authority', label: 'Authority Spoofing', regex: /\b(cbi|digital arrest|cyber\s*crime|police|rbi|customs|trai|fedex|kyc)\b/i },
-  { id: 'coercion', label: 'Money / OTP / AnyDesk', regex: /\b(safe account|transfer|otp|upi\s*pin|anydesk|teamviewer|\.apk|registration fee)\b/i },
+  { id: 'coercion', label: 'Money / Safe Account / AnyDesk', regex: /\b(safe account|transfer\s*(money|rs|inr|₹)|upi\s*pin|share\s*(your\s*)?(bank|card|cvv)\s*(otp|pin)|anydesk|teamviewer|\.apk|\*401\*|registration fee)\b/i },
   { id: 'emotional', label: 'Relative Emergency', regex: /\b(accident|hospital|new number|phone.*broken|don't tell mom)\b/i },
 ];
 
-const QUICK_SCENARIO_IDS = ['digital-arrest', 'voice-clone', 'bank-kyc', 'safe-bank'];
+const QUICK_SCENARIO_IDS = ['digital-arrest', 'voice-clone', 'bank-kyc', 'safe-bank', 'safe-uber'];
 
 export function HomePage() {
   const [tab, setTab] = useState<WorkspaceTab>('check');
@@ -660,7 +660,7 @@ export function HomePage() {
                     void runCheck(scenario.text, scenario.mode, scenario.url ?? '', null);
                   }}
                   className={`rounded-full px-3 py-1 text-xs font-semibold border transition ${
-                    scenario.id === 'safe-bank'
+                    scenario.id.startsWith('safe-')
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                   }`}

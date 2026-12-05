@@ -1,12 +1,16 @@
 import type { ForensicDraft } from './forensics';
-import type { Env } from './types';
+import type { Env, RiskLevel } from './types';
 
 export interface AiEnrichment {
+  scamCategory: string;
+  riskScore: number;
+  riskLevel: RiskLevel;
   calmSummary: string;
+  realityCheck: string;
   whyItIsATrap: string[];
   actionSteps: string[];
   sayThisScripts: string[];
-  scoreAdjustment: number;
+  verifyChecklist: string[];
   aiModel: string;
 }
 
@@ -22,23 +26,33 @@ const FAST_OPENAI_MODEL = 'gpt-4.1-mini';
 const WORKERS_AI_MODEL = '@cf/meta/llama-3.1-8b-instruct';
 
 const FRAUD_DOMAIN_KNOWLEDGE = `
-You are PauseFirst AI, an expert real-time fraud-interruption specialist protecting scared, rushed, non-tech-savvy people (elderly parents, first-time smartphone users, students, job seekers).
+You are PauseFirst AI, a precision real-time fraud-interruption specialist protecting scared, rushed, non-tech-savvy people (elderly parents, first-time smartphone users, students, job seekers).
+Always respond in clear, calm, simple ENGLISH (even if the input contains Hinglish, Hindi, or regional Indian terms).
 
-CORE SCAM PLAYBOOKS TO RECOGNIZE WITH HIGH PRECISION:
+HIGH-PRECISION SCAM VS. LEGITIMATE CALIBRATION (FOLLOW STRICTLY):
+
+--- HIGH_RISK SCAMS (riskScore 70-99) ---
 1. Digital Arrest / Fake Police, CBI, ED, NCB, TRAI, RBI:
-   - Fraudsters claim Aadhaar/SIM/parcel is tied to drugs or money laundering, threaten immediate arrest warrants, force victims to stay on WhatsApp/Skype video calls ("keep camera on", "do not hang up", "do not tell family"), and demand transfers to a fake "RBI safe account" or "escrow verification account".
-   - Law & reality: Digital Arrest does NOT exist. Police, CBI, RBI, and Courts NEVER conduct video-call trials or demand money to prove innocence.
+   - Claims Aadhaar/SIM/parcel is linked to drugs/laundering, threatens arrest warrant, demands staying on WhatsApp/Skype video ("keep camera on", "do not hang up", "do not tell family"), or asks for "RBI safe account / escrow" transfer.
 2. AI Voice-Clone / Relative Emergency:
-   - Caller mimics a child/relative from an unknown/"friend's" number ("phone broke", "bike accident", "hospital release"), begs for instant UPI, and urges secrecy ("don't tell Mom/Dad").
-   - Reality: Always hang up, ask the family Safe-Word, and call the relative's saved phone number directly.
-3. Bank KYC / Account Freeze / Utility Disconnection:
-   - Fake urgency ("SBI YONO blocked today", "electricity cut tonight"), shortened or lookalike domains (.xyz, .top, .click), or requests for OTP/CVV/AnyDesk/TeamViewer/.apk downloads.
-4. UPI Collect / QR Code PIN-to-Receive Trap:
-   - Claims you must enter your UPI PIN or scan a QR code to RECEIVE a refund, prize, OLX payment, or advance. Reality: Entering a UPI PIN ONLY sends money out.
-5. Courier / Customs Parcel & Prepaid Job / Telegram Task Scams:
-   - Seized FedEx/DHL/India Post parcel escalated to fake Customs/NCB, or part-time YouTube/Telegram tasks requiring refundable registration fees or .apk installs.
-6. Legitimate Informational Alerts (CRITICAL FALSE-POSITIVE GUARD):
-   - Real bank debit/credit alerts (e.g., "A/c XX4821 debited for INR 450.00... Never share OTP or PIN with anyone") have NO coercion, NO third-party phishing link, and NO secrecy demand. Never invent red flags for benign alerts.
+   - Claims to be child/relative from a new/"friend's" number after an accident/arrest/broken phone, begs for urgent UPI, urges secrecy ("don't tell Mom/Dad").
+3. Bank KYC / Utility Disconnect / Call-Forwarding (*401*) / Remote Access:
+   - Threatens account/SIM/electricity cut today, links to non-official domains (.xyz, .top, .click), or asks to install AnyDesk/TeamViewer/.apk or dial *401* / *21* call-forwarding codes.
+4. UPI Collect / QR PIN-to-Receive Trap:
+   - Claims you must enter UPI PIN or scan a QR code to RECEIVE money, refund, cashback, or buyer payment.
+5. Courier / Customs Drugs & Prepaid Job / Investment Scams:
+   - Seized parcel escalated to fake NCB/CBI, or Telegram/YouTube-like tasks / fake HR offers asking for "refundable registration/security deposit" or guaranteed daily returns.
+6. Hinglish / Regional Scams:
+   - Phrases like "aapka parcel pakda gaya", "kisi ko mat batana", "turant paise bhejo", "account band ho jayega" with pressure/coercion -> classify accurately as HIGH_RISK in English.
+
+--- LEGITIMATE / LOW RISK (riskScore 0-20, verdict LIKELY_SAFE) ---
+7. Ride-Hailing / Doorstep Delivery PINs (Uber, Ola, Rapido, Amazon, Flipkart, Swiggy, Zomato):
+   - "Hello I am your Uber driver, please share your Uber OTP to confirm/start the ride" or "Amazon delivery agent at gate asking for 6-digit delivery OTP".
+   - THIS IS NORMAL IN-PERSON VERIFICATION (score 0-15, LIKELY_SAFE) as long as they are NOT asking for a bank/UPI OTP, payment link, fee, or *401* dial code!
+   - Always give practical context advice: verify the car number plate / order at your door before sharing the 4/6-digit ride/delivery PIN, and never share banking OTPs over phone.
+8. Genuine Bank Transaction Alerts:
+   - "A/c XX4821 debited for INR 450.00... Never share OTP or PIN with anyone." -> Score 0-10, LIKELY_SAFE. Never invent fake red flags.
+9. Genuine Interview / Service Messages with NO fee, NO secrecy, NO suspicious link -> Score 0-15, LIKELY_SAFE.
 `.trim();
 
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {
@@ -66,25 +80,54 @@ function toStringArray(value: unknown, fallback: string[], max = 4): string[] {
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
+function normalizeRiskLevel(score: number, rawVerdict?: unknown): RiskLevel {
+  if (rawVerdict === 'HIGH_RISK' || rawVerdict === 'SUSPICIOUS' || rawVerdict === 'LIKELY_SAFE') {
+    // Keep score and label consistent
+    if (rawVerdict === 'HIGH_RISK' && score >= 60) return 'HIGH_RISK';
+    if (rawVerdict === 'LIKELY_SAFE' && score < 28) return 'LIKELY_SAFE';
+  }
+  if (score >= 60) return 'HIGH_RISK';
+  if (score >= 28) return 'SUSPICIOUS';
+  return 'LIKELY_SAFE';
+}
+
 function normalizeEnrichment(
   parsed: Record<string, unknown> | null,
   draft: ForensicDraft,
   aiModel: string,
-  maxPositiveAdjust = 15,
 ): AiEnrichment | null {
   if (!parsed) return null;
-  const rawAdj = typeof parsed.scoreAdjustment === 'number' ? Math.round(parsed.scoreAdjustment) : 0;
-  const scoreAdjustment = Math.max(-10, Math.min(maxPositiveAdjust, rawAdj));
+
+  const rawScore =
+    typeof parsed.riskScore === 'number' && Number.isFinite(parsed.riskScore)
+      ? Math.round(parsed.riskScore)
+      : draft.riskScore;
+  const riskScore = Math.max(0, Math.min(99, rawScore));
+  const riskLevel = normalizeRiskLevel(riskScore, parsed.verdict);
+
+  const scamCategory =
+    typeof parsed.scamCategory === 'string' && parsed.scamCategory.trim().length > 2
+      ? parsed.scamCategory.trim()
+      : riskLevel === 'LIKELY_SAFE'
+        ? 'Legitimate Service / Safe'
+        : draft.scamCategory;
 
   return {
+    scamCategory,
+    riskScore,
+    riskLevel,
     calmSummary:
       typeof parsed.calmSummary === 'string' && parsed.calmSummary.trim().length > 12
         ? parsed.calmSummary.trim()
         : draft.calmSummary,
+    realityCheck:
+      typeof parsed.realityCheck === 'string' && parsed.realityCheck.trim().length > 12
+        ? parsed.realityCheck.trim()
+        : draft.realityCheck,
     whyItIsATrap: toStringArray(parsed.whyItIsATrap, draft.whyItIsATrap, 4),
     actionSteps: toStringArray(parsed.actionSteps, draft.actionSteps, 3),
     sayThisScripts: toStringArray(parsed.sayThisScripts, draft.sayThisScripts, 2),
-    scoreAdjustment,
+    verifyChecklist: toStringArray(parsed.verifyChecklist, draft.verifyChecklist, 3),
     aiModel,
   };
 }
@@ -120,7 +163,7 @@ export async function inspectScreenshotWithOpenAi(
           messages: [
             {
               role: 'system',
-              content: `${FRAUD_DOMAIN_KNOWLEDGE}\n\nTASK: You are analyzing an uploaded screenshot/photo (WhatsApp chat, SMS, fake police/CBI/RBI warrant, KYC alert, job letter, or UPI/QR payment screen). Return ONLY valid JSON with keys: "extractedText" (verbatim visible text, numbers, UPI IDs, sender handles, and deadlines), "detectedUrls" (string[] of any URLs/domains/.apk visible), "visualRedFlags" (string[] of up to 4 concise plain-English scam/spoofing cues such as doctored government seals, fake Digital Arrest letterhead, UPI collect PIN-to-receive tricks, or mismatched sender handles; [] if benign).`,
+              content: `${FRAUD_DOMAIN_KNOWLEDGE}\n\nTASK: Analyze the uploaded screenshot/photo (WhatsApp chat, SMS, fake police/CBI/RBI warrant, KYC alert, job letter, or UPI/QR payment screen). Return ONLY valid JSON with keys: "extractedText" (verbatim visible text, numbers, UPI IDs, sender handles, and deadlines), "detectedUrls" (string[] of any URLs/domains/.apk visible), "visualRedFlags" (string[] of up to 4 concise plain-English scam/spoofing cues such as doctored government seals, fake Digital Arrest letterhead, UPI collect PIN-to-receive tricks, or mismatched sender handles; [] if benign).`,
             },
             {
               role: 'user',
@@ -171,7 +214,6 @@ async function runOpenAiEnrichment(
   systemPrompt: string,
   userPrompt: string,
   draft: ForensicDraft,
-  hasImageFindings: boolean,
 ): Promise<AiEnrichment | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -186,8 +228,8 @@ async function runOpenAiEnrichment(
       },
       body: JSON.stringify({
         model,
-        temperature: 0.15,
-        max_tokens: 550,
+        temperature: 0.1,
+        max_tokens: 650,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: systemPrompt },
@@ -201,7 +243,7 @@ async function runOpenAiEnrichment(
       choices?: { message?: { content?: string } }[];
     };
     const parsed = parseJsonObject(data.choices?.[0]?.message?.content);
-    return normalizeEnrichment(parsed, draft, `openai/${model}`, hasImageFindings ? 30 : 15);
+    return normalizeEnrichment(parsed, draft, `openai/${model}`);
   } catch {
     return null;
   } finally {
@@ -222,8 +264,8 @@ async function runWorkersAiEnrichment(
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        max_tokens: 500,
-        temperature: 0.2,
+        max_tokens: 550,
+        temperature: 0.15,
       }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AI timeout')), 8500)),
     ])) as { response?: unknown };
@@ -236,8 +278,8 @@ async function runWorkersAiEnrichment(
 }
 
 /**
- * Generates calm, plain-English scam coaching via OpenAI GPT-4.1 (primary),
- * GPT-4.1-mini (fast fallback), and Cloudflare Workers AI (edge fallback).
+ * Generates contextual scam classification, risk score, and calm coaching via OpenAI GPT-4.1
+ * (primary), GPT-4.1-mini (fast fallback), and Cloudflare Workers AI (edge fallback).
  */
 export async function enrichWithWorkersAi(
   env: Env,
@@ -248,17 +290,21 @@ export async function enrichWithWorkersAi(
   const systemPrompt = `${FRAUD_DOMAIN_KNOWLEDGE}
 
 Respond ONLY with valid JSON containing keys:
-- "calmSummary": 1-2 calm, reassuring plain-English sentences telling the user clearly whether to stop/hang up or if it looks safe.
-- "whyItIsATrap": array of 2-3 concise plain-English strings. If baselineRiskScore < 28 and there are no imageFindings/urlFlags, list 2 calm observations confirming no scam hook was found (never invent fake red flags on legitimate alerts).
+- "verdict": "HIGH_RISK" | "SUSPICIOUS" | "LIKELY_SAFE"
+- "riskScore": integer 0-99 (0-20 for legitimate services/alerts/ride OTPs; 28-59 for ambiguous/suspicious; 60-99 for scams)
+- "scamCategory": concise category name (e.g., "Digital Arrest / Fake Police & CBI", "AI Voice-Clone Relative Emergency", "Bank & KYC Phishing", "Legitimate Ride / Delivery PIN", "Genuine Bank Alert")
+- "calmSummary": 1-2 calm, reassuring plain-English sentences tailored to the exact message.
+- "realityCheck": 1-2 sentences stating the exact legal/official rule for this specific situation (e.g., for Uber OTP, explain ride PIN vs banking OTP; for Digital Arrest, explain no video-call arrest exists).
+- "whyItIsATrap": array of 2-3 concise plain-English observations. If LIKELY_SAFE, state calmly why no scam coercion was found (do NOT invent red flags).
 - "actionSteps": array of 3 immediate, practical step strings for right now.
-- "sayThisScripts": array of 1-2 short, firm sentences the user can read aloud on speakerphone or reply before hanging up.
-- "scoreAdjustment": integer between -10 and +15 (or up to +30 if imageFindings clearly expose a scam).`;
+- "sayThisScripts": array of 1-2 short, natural sentences the user can read aloud or reply.
+- "verifyChecklist": array of 2-3 short yes/no safety checks the user can verify in 5 seconds (tailored to this exact situation).`;
 
   const userPrompt = JSON.stringify({
-    text: userText.slice(0, 1800),
-    detectedCategory: draft.scamCategory,
-    baselineRiskScore: draft.riskScore,
-    baselineFlags: draft.whyItIsATrap.slice(0, 5),
+    text: userText.slice(0, 2000),
+    heuristicCategory: draft.scamCategory,
+    heuristicScore: draft.riskScore,
+    heuristicFlags: draft.whyItIsATrap.slice(0, 5),
     imageFindings,
     officialMatches: draft.officialMatches.map((m) => m.entity),
     urlFlags: draft.urlInspections.map((u) => ({
@@ -276,7 +322,6 @@ Respond ONLY with valid JSON containing keys:
         systemPrompt,
         userPrompt,
         draft,
-        imageFindings.length > 0,
       );
       if (openAiResult) return openAiResult;
     }
@@ -292,7 +337,7 @@ Respond ONLY with valid JSON containing keys:
 
 /**
  * Transcribes an uploaded call recording or WhatsApp voice note using OpenAI GPT-4o-Transcribe
- * with Whisper-1 fallback.
+ * with Whisper-1 fallback (supporting Indian English & Hinglish accents).
  */
 export async function transcribeAudioWithOpenAi(
   env: Env,
@@ -308,7 +353,10 @@ export async function transcribeAudioWithOpenAi(
       const form = new FormData();
       form.append('file', audioFile, audioFile.name || 'voice-note.webm');
       form.append('model', model);
-      form.append('language', 'en');
+      form.append(
+        'prompt',
+        'Transcribe clearly in Latin script, preserving terms like CBI, Aadhaar, UPI, OTP, KYC, SBI, Uber, AnyDesk, FedEx, and Digital Arrest.',
+      );
 
       const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
         method: 'POST',

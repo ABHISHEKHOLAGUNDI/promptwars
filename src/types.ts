@@ -44,6 +44,7 @@ export interface AnalysisResult {
   realityCheck: string;
   actionSteps: string[];
   sayThisScripts: string[];
+  verifyChecklist?: string[];
   tactics: TacticScore[];
   urlInspections: UrlInspection[];
   officialMatches: OfficialReference[];

@@ -58,7 +58,7 @@ const TACTIC_RULES: TacticRule[] = [
     patterns: [
       { regex: /\b(safe account|escrow account|rbi\s*verification|security deposit|refundable deposit|processing fee|registration fee|clearance fee|customs duty|release fee)\b/gi, tag: 'Fake verification / clearance fee' },
       { regex: /\b(share\s*(your\s*)?(otp|pin|cvv|mpin)|send\s*(money|rs\.?|inr|₹)|transfer\s*(money|funds|rs\.?|inr|₹)|upi\s*pin|scan\s*(the\s*)?qr\s*(code)?\s*(to\s*)?(receive|get|claim))\b/gi, tag: 'OTP / PIN / QR payment demand' },
-      { regex: /\b(anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(your\s*)?screen|download\s*(this\s*)?(app|apk)|\.apk)\b/gi, tag: 'Remote-access / APK install' },
+      { regex: /\b(anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(your\s*)?screen|download\s*(this\s*)?(app|apk)|\.apk|\*401\*|\*\*21\*|\*21\*)\b/gi, tag: 'Remote-access / APK / call-forwarding trap' },
       { regex: /\b(prepaid task|like and subscribe|telegram\s*(task|group|channel)|guaranteed\s*(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)\s*rs\.?\s*\d+)\b/gi, tag: 'Task / guaranteed-return job trap' },
     ],
   },
@@ -471,6 +471,7 @@ export interface ForensicDraft {
   realityCheck: string;
   actionSteps: string[];
   sayThisScripts: string[];
+  verifyChecklist: string[];
   tactics: TacticScore[];
   urlInspections: UrlInspection[];
   officialMatches: OfficialReference[];
@@ -580,9 +581,14 @@ export async function runForensicAnalysis(
       let hit: RegExpExecArray | null;
       while ((hit = regex.exec(combinedText)) !== null) {
         const prefix = combinedText.slice(Math.max(0, hit.index - 18), hit.index).toLowerCase();
-        // Skip defensive bank disclaimers like "never share OTP" or "do not share PIN"
-        if (rule.id === 'coercion' && /\b(never|do not|don't)\s+$/.test(prefix)) {
-          continue;
+        // Skip defensive bank disclaimers like "never share OTP" or benign ride/delivery doorstep PINs
+        if (rule.id === 'coercion') {
+          if (/\b(never|do not|don't)\s+$/.test(prefix)) continue;
+          const isInPersonServiceOtp =
+            /\b(uber|ola|rapido|cab|ride|swiggy|zomato|amazon|flipkart|blinkit|zepto|delivery)\b/i.test(combinedText) &&
+            /\b(otp|pin)\b/i.test(hit[0]) &&
+            !/\b(bank|kyc|upi\s*pin|refund|cancel|fee|pay|transfer|\*401\*|anydesk|teamviewer|\.apk)\b/i.test(combinedText);
+          if (isInPersonServiceOtp) continue;
         }
         matches.add(`${pattern.tag}: "${hit[0].trim()}"`);
         break;
@@ -605,15 +611,21 @@ export async function runForensicAnalysis(
   const upiCollectFlag =
     /(approve\s*(the\s*)?upi|upi\s*pin\s*(to\s*)?(receive|claim)|collect\s*request)/i.test(combinedText) ? 35 : 0;
 
-  // Reduce false positives on standard informational bank alerts that explicitly warn NOT to share OTP
+  // Reduce false positives on standard informational bank alerts or legitimate ride/delivery PINs
   const hasAntiFraudDisclaimer =
     /(never share\s*(your\s*)?(otp|pin|cvv)|do not share otp|if not done by you)/i.test(combinedText) &&
     urlInspections.every((u) => u.riskFlags.length === 0) &&
     activeTactics.length <= 1;
 
+  const isLegitRideOrDeliveryOtp =
+    /\b(uber|ola|rapido|swiggy|zomato|amazon|flipkart|blinkit|zepto)\b/i.test(combinedText) &&
+    /\b(otp|pin)\b/i.test(combinedText) &&
+    urlInspections.length === 0 &&
+    activeTactics.length === 0;
+
   let riskScore = Math.min(99, tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag);
-  if (hasAntiFraudDisclaimer) {
-    riskScore = Math.min(riskScore, 22);
+  if (hasAntiFraudDisclaimer || isLegitRideOrDeliveryOtp) {
+    riskScore = Math.min(riskScore, 15);
   }
   if (riskScore === 0 && urlInspections.some((u) => !u.isOfficialAllowlisted && u.url)) {
     riskScore = 25;
@@ -661,6 +673,18 @@ export async function runForensicAnalysis(
         ? `This message or link shows warning signs (${scamCategory}). Pause for 2 minutes and verify through an official number or trusted family member first.`
         : 'This looks informational with no clear coercion hooks, though you should never share an OTP, PIN, or screen access with anyone.';
 
+  const verifyChecklist =
+    riskLevel === 'LIKELY_SAFE'
+      ? [
+          'Confirm you initiated this ride, order, or request yourself inside the official app.',
+          'Never share banking OTPs, UPI PINs, or remote screen access with anyone.',
+        ]
+      : [
+          'Stop and hang up — real Police, CBI, and Banks never punish you for disconnecting.',
+          'Verify independently via an official toll-free number or saved family contact.',
+          'Never share OTPs, UPI PINs, or install screen-sharing apps like AnyDesk.',
+        ];
+
   return {
     scamCategory,
     riskScore,
@@ -671,6 +695,7 @@ export async function runForensicAnalysis(
     realityCheck: playbook.realityCheck,
     actionSteps: playbook.actionSteps,
     sayThisScripts: playbook.sayThisScripts,
+    verifyChecklist,
     tactics,
     urlInspections,
     officialMatches: detectOfficialReferences(combinedText),

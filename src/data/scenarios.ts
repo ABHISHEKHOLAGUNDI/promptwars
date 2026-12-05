@@ -53,4 +53,11 @@ export const SCAM_SCENARIOS: ScamScenario[] = [
     mode: 'message',
     text: 'Your A/c XX4821 is debited for INR 450.00 at Metro Rail on 05-12-2026. Available balance is INR 12,410.20. Never share OTP or PIN with anyone. If not done by you, call official customer care on the back of your card.',
   },
+  {
+    id: 'safe-uber',
+    title: 'Legit Uber Ride PIN (Safe Test)',
+    badge: 'Low Risk Control',
+    mode: 'call',
+    text: 'Hello, I am your Uber driver waiting outside your gate. Kindly share your 4-digit Uber ride OTP to start the trip.',
+  },
 ];

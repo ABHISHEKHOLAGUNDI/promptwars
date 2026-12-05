@@ -31,6 +31,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
   const [copiedScriptIdx, setCopiedScriptIdx] = useState<number | null>(null);
   const [copiedComplaint, setCopiedComplaint] = useState(false);
   const [showForensics, setShowForensics] = useState(false);
+  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
 
   // Family co-pilot check-in state
@@ -46,6 +47,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     setClaimedIdentity(result.scamCategory);
     setFamilyRecord(null);
     setFamilyError(null);
+    setCheckedSteps({});
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       setSpeaking(false);
@@ -295,6 +297,44 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
             <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">Official Reality Check</p>
             <p className="mt-1 text-sm font-medium leading-relaxed text-indigo-950">{result.realityCheck}</p>
           </div>
+
+          {result.verifyChecklist && result.verifyChecklist.length > 0 && (
+            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                5-Second Verification Checklist (Tap to Confirm)
+              </p>
+              <div className="mt-2.5 space-y-2">
+                {result.verifyChecklist.map((item, idx) => {
+                  const done = Boolean(checkedSteps[idx]);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() =>
+                        setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                      }
+                      className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
+                        done
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                          : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          done
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {done && <Check className="h-3 w-3" />}
+                      </span>
+                      <span>{item}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Say This Exact Reply + Red Flags */}

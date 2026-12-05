@@ -120,21 +120,25 @@ app.post('/api/analyze', async (c) => {
   const imageFindings = vision?.visualRedFlags ?? [];
   const aiEnrichment = await enrichWithWorkersAi(c.env, effectiveText, draft, imageFindings);
 
-  // Guardrail: never allow AI adjustment to downgrade a clear high-risk deterministic hook below 60
+  // Guardrail: enforce HIGH_RISK floor only when deterministic rules saw unmistakable URL phishing or multi-axis coercion
+  const hasHardPhishingUrl = draft.urlInspections.some((u) => u.riskPoints >= 45);
+  const activeHookCount = draft.tactics.filter((t) => t.score > 0).length;
+  const hardHighRiskFloor = (hasHardPhishingUrl || (draft.riskScore >= 60 && activeHookCount >= 2)) ? 65 : 0;
+
   const adjustedScore = aiEnrichment
-    ? Math.max(
-        draft.riskLevel === 'HIGH_RISK' ? 60 : 0,
-        Math.min(99, draft.riskScore + aiEnrichment.scoreAdjustment),
-      )
+    ? Math.max(hardHighRiskFloor, aiEnrichment.riskScore)
     : draft.riskScore;
 
   const riskLevel = computeRiskLevel(adjustedScore);
+  const scamCategory = aiEnrichment?.scamCategory ?? draft.scamCategory;
   const headline =
     riskLevel === 'HIGH_RISK'
-      ? `STOP — ${draft.scamCategory} Detected`
+      ? `STOP — ${scamCategory} Detected`
       : riskLevel === 'SUSPICIOUS'
-        ? `PAUSE & VERIFY — ${draft.scamCategory}`
-        : 'Low Scam Risk — Still Verify Independently';
+        ? `PAUSE & VERIFY — ${scamCategory}`
+        : scamCategory === 'Likely Safe / Informational' || /legitimate|safe|ride|delivery|genuine/i.test(scamCategory)
+          ? `Low Scam Risk — ${scamCategory}`
+          : 'Low Scam Risk — Still Verify Independently';
 
   const mergedWhy = Array.from(
     new Set([...imageFindings, ...(aiEnrichment?.whyItIsATrap ?? draft.whyItIsATrap)]),
@@ -143,15 +147,16 @@ app.post('/api/analyze', async (c) => {
   const result: AnalysisResult = {
     checkId,
     mode,
-    scamCategory: draft.scamCategory,
+    scamCategory,
     riskScore: adjustedScore,
     riskLevel,
     headline,
     calmSummary: aiEnrichment?.calmSummary ?? draft.calmSummary,
     whyItIsATrap: mergedWhy,
-    realityCheck: draft.realityCheck,
+    realityCheck: aiEnrichment?.realityCheck ?? draft.realityCheck,
     actionSteps: aiEnrichment?.actionSteps ?? draft.actionSteps,
     sayThisScripts: aiEnrichment?.sayThisScripts ?? draft.sayThisScripts,
+    verifyChecklist: aiEnrichment?.verifyChecklist ?? draft.verifyChecklist,
     tactics: draft.tactics,
     urlInspections: draft.urlInspections,
     officialMatches: draft.officialMatches,
