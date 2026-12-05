@@ -17,6 +17,7 @@ Every scam has two stages before financial or data loss occurs:
 ---
 
 ## 2. Immediate, In-the-Moment Capabilities (Not a Concept Demo)
+- **RAG Threat-Intelligence Dataset (`server/scamDataset.ts`):** Matches incoming messages against 29 curated Indian & global scam signatures and legitimate safety baselines (Digital Arrest, TRAI SIM, Income Tax/e-Challan, Meesho/Valmo COD & QR, Blinkit/Zepto/Swiggy refund QR, Amazon/Flipkart scratch cards, `*401*` call-forwarding, BESCOM/utility cuts, `.apk` wedding/e-challan spyware, credit card reward points, OLX buyer QR, AI voice-cloning, Telegram tasks, IPO/USDT pig-butchering, Hinglish threats, and safe ride/bank/login/interview baselines) and injects top matches directly into `openai/gpt-4.1`.
 - **Auto-Interrupt Live Speakerphone Mic + Voice Note Transcription:** Listens to speakerphone calls via Web Speech API and auto-triggers real-time Hook analysis during pauses, or transcribes uploaded WhatsApp voice notes / call recordings via `openai/gpt-4o-transcribe` (with `whisper-1` fallback).
 - **Zero-Typing 2-Tap Panic Triage:** Shaking or elderly users tap *who is pressuring them* + *what they are demanding* to receive an instant verdict without typing a single word.
 - **Multimodal Screenshot / Fake Warrant / UPI QR Vision:** Upload or paste (`Ctrl+V` / `Cmd+V`) screenshots of fake CBI/Police arrest notices, WhatsApp threats, or UPI screens (`openai/gpt-4.1` Vision OCR + spoofing analysis).
@@ -52,6 +53,8 @@ flowchart LR
   API --> FOR["Deterministic 5-Axis Hook + Live DoH DNS + Official Bank Matcher"]
   API --> VIS["OpenAI gpt-4.1 Vision (Screenshots / Fake Warrants / QR)"]
   FOR --> FUSION["Hybrid Risk Fusion + OpenAI gpt-4.1 / Workers AI Fallback"]
+  RAG["RAG Threat Intelligence (server/scamDataset.ts: 29 Scam & Safe Baselines)"] --> FOR
+  RAG --> FUSION
   VIS --> FUSION
   FUSION --> D1[("Cloudflare D1 SQLite: scam_checks & family_verifications")]
   FE -->|POST /api/rebuttal| REB["In-Call Follow-Up Rebuttal Coach (gpt-4.1)"]

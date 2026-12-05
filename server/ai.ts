@@ -307,6 +307,12 @@ Respond ONLY with valid JSON containing keys:
     heuristicCategory: draft.scamCategory,
     heuristicScore: draft.riskScore,
     heuristicFlags: draft.whyItIsATrap.slice(0, 5),
+    matchedThreatSignatures: draft.matchedPatterns.map((p) => ({
+      title: p.title,
+      expectedLevel: p.expectedLevel,
+      similarity: p.similarity,
+      matchedTerms: p.matchedTerms,
+    })),
     imageFindings,
     officialMatches: draft.officialMatches.map((m) => m.entity),
     urlFlags: draft.urlInspections.map((u) => ({

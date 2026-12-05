@@ -1,7 +1,9 @@
+import { retrieveThreatSignatures } from './scamDataset';
 import type {
   AnalyzeMode,
   HelplineItem,
   HookTacticId,
+  MatchedThreatPattern,
   OfficialReference,
   RiskLevel,
   TacticScore,
@@ -23,8 +25,8 @@ const TACTIC_RULES: TacticRule[] = [
     description: 'Forces you to act in minutes so you do not stop to verify.',
     weight: 22,
     patterns: [
-      { regex: /\b(within\s*\d+\s*(min|minute|minutes|hr|hour|hours)|immediately|right now|urgent|urgently|last warning|final notice|expires? today|today only)\b/gi, tag: 'Countdown / immediate deadline' },
-      { regex: /\b(account\s*(will be\s*)?(blocked|frozen|suspended|closed|deactivated)|sim\s*(will be\s*)?(blocked|disconnected)|number\s*(will be\s*)?(disconnected|suspended))\b/gi, tag: 'Threat of account/SIM freeze' },
+      { regex: /\b(within\s*\d+\s*(min|minute|minutes|hr|hour|hours)|immediately|right now|urgent|urgently|last warning|final notice|expires? today|today only|tonight|turant)\b/gi, tag: 'Countdown / immediate deadline' },
+      { regex: /\b(account\s*(will be\s*)?(blocked|frozen|suspended|closed|deactivated)|sim\s*(will be\s*)?(blocked|disconnected)|number\s*(will be\s*)?(disconnected|suspended)|power\s*(will be\s*)?cut|electricity\s*disconnected|band ho jayega)\b/gi, tag: 'Threat of account/SIM/utility cut' },
       { regex: /\b(arrest warrant|non-bailable|fir\s*(filed|registered)|case registered|court order|legal action)\b/gi, tag: 'Legal/warrant threat' },
     ],
   },
@@ -34,7 +36,7 @@ const TACTIC_RULES: TacticRule[] = [
     description: 'Tries to keep you alone on the line and away from family.',
     weight: 26,
     patterns: [
-      { regex: /\b(do not|don't|never)\s*(hang up|disconnect|cut the call|leave the call|tell anyone|inform anyone|talk to family|speak to anyone)\b/gi, tag: 'Isolation / stay on line' },
+      { regex: /\b(do not|don't|never)\s*(hang up|disconnect|cut the call|leave the call|tell anyone|inform anyone|talk to family|speak to anyone)|kisi ko mat batana|mat batana\b/gi, tag: 'Isolation / stay on line' },
       { regex: /\b(stay on\s*(the\s*)?(call|video|skype|whatsapp)|keep camera on|lock\s*(the\s*)?(door|room)|confidential investigation|national security|secret verification)\b/gi, tag: 'Digital arrest isolation' },
       { regex: /\b(do not share this|keep it private|between us)\b/gi, tag: 'Secrecy pressure' },
     ],
@@ -47,7 +49,7 @@ const TACTIC_RULES: TacticRule[] = [
     patterns: [
       { regex: /\b(digital arrest|cyber\s*(crime|cell|police)|cbi|central bureau|enforcement directorate|narcotics|ncb|trai|rbi|reserve bank|income tax|sebi|interpol)\b/gi, tag: 'Police / CBI / Govt agency claim' },
       { regex: /\b(customs|fedex|dhl|bluedart|india post|delhivery|shadowfax|ekart|valmo|xpressbees|ecom\s*express|dtdc|awb\s*[:#-]?\s*[a-z0-9-]+|parcel\s*(seized|held|stuck)|illegal parcel|drugs?\s*(in|inside)\s*parcel|aadhaar\s*(misused|linked|suspended))\b/gi, tag: 'Courier / Logistics / AWB claim' },
-      { regex: /\b(meesho|amazon|flipkart|myntra|ajio|nykaa|snapdeal|blinkit|zepto|instamart|bigbasket|swiggy|zomato|kyc\s*(pending|expired|update|blocked)|pan\s*(card\s*)?(update|expired)|sbi|hdfc|icici|axis\s*bank|paytm\s*kyc|electricity\s*(bill|power)\s*(cut|disconnect))\b/gi, tag: 'E-Commerce / Quick-Commerce / Bank claim' },
+      { regex: /\b(meesho|amazon|flipkart|myntra|ajio|nykaa|snapdeal|blinkit|zepto|instamart|bigbasket|swiggy|zomato|bescom|msedcl|tata power|fastag|kyc\s*(pending|expired|update|blocked)|pan\s*(card\s*)?(update|expired)|sbi|hdfc|icici|axis\s*bank|paytm\s*kyc|electricity\s*(bill|power)\s*(cut|disconnect))\b/gi, tag: 'E-Commerce / Quick-Commerce / Bank / Utility claim' },
     ],
   },
   {
@@ -59,7 +61,7 @@ const TACTIC_RULES: TacticRule[] = [
       { regex: /\b(safe account|escrow account|rbi\s*verification|security deposit|refundable deposit|processing fee|registration fee|clearance fee|customs duty|release fee)\b/gi, tag: 'Fake verification / clearance fee' },
       { regex: /\b(share\s*(your\s*)?(otp|pin|cvv|mpin)|send\s*(money|rs\.?|inr|₹)|transfer\s*(money|funds|rs\.?|inr|₹)|pay\s*\*?(rs\.?|inr|₹)\s*[\d,.]+|via\s*upi|upi\s*pin|scan(?:ning)?\s*(the\s*)?qr\s*(code)?)\b/gi, tag: 'Payment / UPI / QR / PIN demand' },
       { regex: /\b(anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(your\s*)?screen|download\s*(this\s*)?(app|apk)|\.apk|\*401\*|\*\*21\*|\*21\*)\b/gi, tag: 'Remote-access / APK / call-forwarding trap' },
-      { regex: /\b(prepaid task|like and subscribe|telegram\s*(task|group|channel)|guaranteed\s*(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)\s*rs\.?\s*\d+)\b/gi, tag: 'Task / guaranteed-return job trap' },
+      { regex: /\b(prepaid task|like and subscribe|telegram\s*(task|group|channel)|guaranteed\s*(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)\s*rs\.?\s*\d+|upper circuit|block deal|withdrawal tax|reward points|scratch card|lucky draw|paise bhejo)\b/gi, tag: 'Task / investment / reward fee trap' },
     ],
   },
   {
@@ -494,6 +496,7 @@ export interface ForensicDraft {
   tactics: TacticScore[];
   urlInspections: UrlInspection[];
   officialMatches: OfficialReference[];
+  matchedPatterns: MatchedThreatPattern[];
   helplines: HelplineItem[];
 }
 
@@ -695,8 +698,23 @@ export async function runForensicAnalysis(
     urlInspections.length === 0 &&
     activeTactics.length === 0;
 
-  let riskScore = Math.min(99, tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag + codQrTrapFlag);
-  if (hasAntiFraudDisclaimer || isLegitRideOrDeliveryOtp) {
+  const ragMatches = retrieveThreatSignatures(combinedText, 3);
+  const topRag = ragMatches[0];
+  const ragBoost =
+    topRag && topRag.signature.expectedLevel === 'HIGH_RISK' && topRag.similarity >= 0.45
+      ? Math.round(topRag.similarity * 38)
+      : 0;
+
+  let riskScore = Math.min(99, tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag + codQrTrapFlag + ragBoost);
+  if (
+    hasAntiFraudDisclaimer ||
+    isLegitRideOrDeliveryOtp ||
+    (topRag?.signature.expectedLevel === 'LIKELY_SAFE' &&
+      topRag.similarity >= 0.45 &&
+      maxUrlRisk === 0 &&
+      codQrTrapFlag === 0 &&
+      upiCollectFlag === 0)
+  ) {
     riskScore = Math.min(riskScore, 15);
   }
   if (riskScore === 0 && urlInspections.some((u) => !u.isOfficialAllowlisted && u.url)) {
@@ -711,7 +729,13 @@ export async function runForensicAnalysis(
   }
 
   const scamCategory =
-    riskLevel === 'LIKELY_SAFE' ? 'Likely Safe / Informational' : classifyScamCategory(tactics, urlInspections, combinedText);
+    riskLevel === 'LIKELY_SAFE'
+      ? topRag?.signature.expectedLevel === 'LIKELY_SAFE'
+        ? topRag.signature.category
+        : 'Likely Safe / Informational'
+      : topRag && topRag.signature.expectedLevel !== 'LIKELY_SAFE' && topRag.similarity >= 0.45
+        ? topRag.signature.category
+        : classifyScamCategory(tactics, urlInspections, combinedText);
 
   const playbook = PLAYBOOKS[scamCategory] ?? PLAYBOOKS['Suspicious Link / Impersonation'];
 
@@ -776,6 +800,14 @@ export async function runForensicAnalysis(
     tactics,
     urlInspections,
     officialMatches: detectOfficialReferences(combinedText),
+    matchedPatterns: ragMatches.map((m) => ({
+      id: m.signature.id,
+      title: m.signature.title,
+      category: m.signature.category,
+      expectedLevel: m.signature.expectedLevel,
+      similarity: m.similarity,
+      matchedTerms: m.matchedTerms,
+    })),
     helplines: [...DEFAULT_HELPLINES, ...(playbook.extraHelplines ?? [])],
   };
 }

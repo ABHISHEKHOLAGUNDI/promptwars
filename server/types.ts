@@ -45,6 +45,15 @@ export interface OfficialReference {
   verificationRule: string;
 }
 
+export interface MatchedThreatPattern {
+  id: string;
+  title: string;
+  category: string;
+  expectedLevel: RiskLevel;
+  similarity: number;
+  matchedTerms: string[];
+}
+
 export interface AnalysisResult {
   checkId: string;
   mode: AnalyzeMode;
@@ -61,6 +70,7 @@ export interface AnalysisResult {
   tactics: TacticScore[];
   urlInspections: UrlInspection[];
   officialMatches: OfficialReference[];
+  matchedPatterns?: MatchedThreatPattern[];
   helplines: HelplineItem[];
   aiPowered: boolean;
   aiModel: string | null;

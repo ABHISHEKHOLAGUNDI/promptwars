@@ -573,6 +573,35 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
 
           {showForensics && (
             <div className="space-y-6 border-t border-slate-200 p-6">
+              {result.matchedPatterns && result.matchedPatterns.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Matched Threat Intelligence Signatures (RAG Dataset)
+                  </h4>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {result.matchedPatterns.map((pat) => (
+                      <div
+                        key={pat.id}
+                        className={`rounded-lg border px-3 py-2 text-xs ${
+                          pat.expectedLevel === 'HIGH_RISK'
+                            ? 'border-rose-200 bg-rose-50 text-rose-900'
+                            : pat.expectedLevel === 'SUSPICIOUS'
+                              ? 'border-amber-200 bg-amber-50 text-amber-900'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        }`}
+                      >
+                        <div className="font-bold">
+                          {pat.title} ({Math.round(pat.similarity * 100)}% match)
+                        </div>
+                        <div className="mt-0.5 text-[11px] opacity-80">
+                          Matched cues: {pat.matchedTerms.join(', ')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {(result.extractedText || (result.imageFindings && result.imageFindings.length > 0)) && (
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
                   <h4 className="text-sm font-bold text-slate-900">Screenshot OCR &amp; Visual Scam Inspection</h4>

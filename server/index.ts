@@ -125,10 +125,15 @@ app.post('/api/analyze', async (c) => {
   const imageFindings = vision?.visualRedFlags ?? [];
   const aiEnrichment = await enrichWithWorkersAi(c.env, effectiveText, draft, imageFindings);
 
-  // Guardrail: enforce HIGH_RISK floor only when deterministic rules saw unmistakable URL phishing or multi-axis coercion
+  // Guardrail: enforce HIGH_RISK floor only when deterministic rules saw unmistakable URL phishing,
+  // multi-axis coercion, or a strong HIGH_RISK threat-signature RAG match
   const hasHardPhishingUrl = draft.urlInspections.some((u) => u.riskPoints >= 45);
   const activeHookCount = draft.tactics.filter((t) => t.score > 0).length;
-  const hardHighRiskFloor = (hasHardPhishingUrl || (draft.riskScore >= 60 && activeHookCount >= 2)) ? 65 : 0;
+  const hasStrongRagScam = draft.matchedPatterns.some(
+    (p) => p.expectedLevel === 'HIGH_RISK' && p.similarity >= 0.55,
+  );
+  const hardHighRiskFloor =
+    hasHardPhishingUrl || (draft.riskScore >= 60 && activeHookCount >= 2) || hasStrongRagScam ? 65 : 0;
 
   const adjustedScore = aiEnrichment
     ? Math.max(hardHighRiskFloor, aiEnrichment.riskScore)
@@ -165,6 +170,7 @@ app.post('/api/analyze', async (c) => {
     tactics: draft.tactics,
     urlInspections: draft.urlInspections,
     officialMatches: draft.officialMatches,
+    matchedPatterns: draft.matchedPatterns,
     helplines: draft.helplines,
     aiPowered: Boolean(aiEnrichment || vision),
     aiModel: aiEnrichment?.aiModel ?? vision?.model ?? null,
