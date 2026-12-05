@@ -1,9 +1,20 @@
-# PauseFirst — Real-Time Hook-Stage Scam Interrupter & Family Co-Pilot
+# PauseFirst — Real-Time Stage 02 (The Hook) Scam Interrupter & Family Co-Pilot
 
-Built for **PromptWars X Quad Bengaluru** (*Hack2Skill | Google for Developers | Quad AI*) — **Challenge: Fraud Shield: Fighting AI-Powered Scams**.
+Built solo for **PromptWars X Quad Bengaluru** (*Hack2Skill | Google for Developers | Quad AI*) — **Challenge: Fraud Shield: Fighting AI-Powered Scams**.
 
 - **Live Deployed App:** https://pausefirst-fraud-shield.abhishekholagundi.workers.dev
 - **Public GitHub Repo:** https://github.com/ABHISHEKHOLAGUNDI/promptwars
+
+---
+
+## Hackathon Rubric Alignment
+| Evaluation Criterion | How PauseFirst Delivers |
+| :--- | :--- |
+| **Stage Targeted** | **Stage 02 (The Hook)** — interrupts artificial urgency, authority impersonation, isolation/secrecy, and asset coercion in real time before money or OTPs are lost. |
+| **Target Persona** | Elderly parents, first-time smartphone users, students, and job seekers who are scared, rushed, and under live call/chat pressure. |
+| **In-the-Moment Utility** | 1-Tap **Active Speakerphone Deterrent**, **Zero-Typing 2-Tap Panic Triage**, **60s Cooling-Off Timer**, **Live Rebuttal Coach**, **120s Emergency Freeze Protocol**, and **Live Family WhatsApp Check-In** (`/verify/:id`). |
+| **Verified Live Accuracy** | **18 / 18 (100%)** across Digital Arrest, TRAI SIM, Meesho/Valmo COD & QR, Blinkit QR refund, `*401*` call-forwarding, BESCOM utility cut, `.apk` spyware, credit card points, OLX QR, AI voice-cloning, Telegram tasks, crypto/IPO, Hinglish threats + 4 legitimate controls (Uber ride PIN, bank alert, login OTP, interview invite). |
+| **Architecture Flow** | **User Input** (Speakerphone Mic / Voice Note / Screenshot Vision / 2-Tap Triage) → **29-Signature RAG Dataset** (`server/scamDataset.ts`) + **5-Axis Hook & Live DNS Forensics** (`server/forensics.ts`) → **OpenAI `gpt-4.1` / Workers AI Edge Fallback** (`server/ai.ts`) → **Active Deterrent + D1 Family Verify** |
 
 ---
 

@@ -54,6 +54,13 @@ export const SCAM_SCENARIOS: ScamScenario[] = [
     text: '*Arriving Today* : Your Meesho order with AWB: VL0086278617688 is out for delivery.\n\nPay *Rs. 575.0* via UPI by scanning the QR code on the rider app.\n\nFor any assistance, you can contact the delivery agent at: 7875914433',
   },
   {
+    id: 'blinkit-qr',
+    title: 'Blinkit / UPI QR Refund Trap',
+    badge: 'QR Refund',
+    mode: 'call',
+    text: 'Hi sir, Blinkit customer support here. Your double payment refund of Rs. 480 failed. Scan this QR code and enter your UPI PIN right now to receive the instant refund.',
+  },
+  {
     id: 'safe-bank',
     title: 'Genuine Bank Alert (Safe Test)',
     badge: 'Low Risk Control',

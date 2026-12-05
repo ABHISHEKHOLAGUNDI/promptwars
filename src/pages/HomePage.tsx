@@ -98,7 +98,8 @@ const LIVE_RADAR_RULES: { id: string; label: string; regex: RegExp }[] = [
   { id: 'emotional', label: 'Relative Emergency', regex: /\b(accident|hospital|new number|phone.*broken|don't tell mom)\b/i },
 ];
 
-const QUICK_SCENARIO_IDS = ['digital-arrest', 'meesho-cod', 'voice-clone', 'bank-kyc', 'safe-bank', 'safe-uber'];
+const JUDGE_DEMO_IDS = ['digital-arrest', 'voice-clone', 'blinkit-qr', 'safe-uber'];
+const SECONDARY_EXAMPLE_IDS = ['meesho-cod', 'bank-kyc', 'safe-bank'];
 
 export function HomePage() {
   const [tab, setTab] = useState<WorkspaceTab>('check');
@@ -328,7 +329,8 @@ export function HomePage() {
     window.speechSynthesis.speak(msg);
   }
 
-  const quickScenarios = SCAM_SCENARIOS.filter((s) => QUICK_SCENARIO_IDS.includes(s.id));
+  const judgeDemos = SCAM_SCENARIOS.filter((s) => JUDGE_DEMO_IDS.includes(s.id));
+  const secondaryExamples = SCAM_SCENARIOS.filter((s) => SECONDARY_EXAMPLE_IDS.includes(s.id));
 
   return (
     <div className="space-y-6">
@@ -382,6 +384,55 @@ export function HomePage() {
               {showSimulator ? 'Hide Live Demo' : 'Live Call Demo'}
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* Prominent 1-Click Judge Attack Simulator Strip */}
+      <section className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-2.5 w-2.5 rounded-full bg-rose-600 animate-pulse" />
+            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+              Test Live Scam Scenarios (1-Click Demo)
+            </span>
+          </div>
+          <span className="text-[11px] font-medium text-slate-500">
+            Instant real-time test — includes safe calibration check
+          </span>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {judgeDemos.map((scenario) => {
+            const isSafe = scenario.id.startsWith('safe-');
+            return (
+              <button
+                key={scenario.id}
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setTab('check');
+                  setText(scenario.text);
+                  setUrlInput(scenario.url ?? '');
+                  setImageDataUrl(null);
+                  setImageName(null);
+                  void runCheck(scenario.text, scenario.mode, scenario.url ?? '', null);
+                }}
+                className={`flex flex-col items-start justify-between gap-1.5 rounded-xl border p-3 text-left transition disabled:opacity-60 ${
+                  isSafe
+                    ? 'border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100/80'
+                    : 'border-rose-200 bg-rose-50/60 hover:bg-rose-100/70'
+                }`}
+              >
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                    isSafe ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                  }`}
+                >
+                  {isSafe ? 'Zero-False-Positive Test' : scenario.badge}
+                </span>
+                <span className="text-xs font-extrabold text-slate-900">{scenario.title}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -805,12 +856,12 @@ export function HomePage() {
               </div>
             </div>
 
-            {/* Clean 1-Line Try Examples */}
+            {/* Clean 1-Line Try More Examples */}
             <div className="border-t border-slate-100 pt-3.5 flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Try example:
+                More tests:
               </span>
-              {quickScenarios.map((scenario) => (
+              {secondaryExamples.map((scenario) => (
                 <button
                   key={scenario.id}
                   type="button"

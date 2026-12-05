@@ -35,6 +35,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
   const [showForensics, setShowForensics] = useState(false);
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
+  const [deterrentSpeaking, setDeterrentSpeaking] = useState(false);
 
   // Live follow-up scammer rebuttal coach state
   const [followUpInput, setFollowUpInput] = useState('');
@@ -64,6 +65,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       setSpeaking(false);
+      setDeterrentSpeaking(false);
     }
   }, [result.checkId, result.scamCategory]);
 
@@ -138,7 +140,28 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
     window.speechSynthesis.cancel();
+    setDeterrentSpeaking(false);
     setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function toggleSpeakerphoneDeterrent() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (deterrentSpeaking) {
+      window.speechSynthesis.cancel();
+      setDeterrentSpeaking(false);
+      return;
+    }
+    const deterrentText =
+      'Warning. This call is being screened by PauseFirst Fraud Shield. Official agencies never demand immediate UPI transfers, remote access, or secrecy. Please provide your official department callback number. Ending call now.';
+    const utterance = new SpeechSynthesisUtterance(deterrentText);
+    utterance.rate = 0.94;
+    utterance.pitch = 0.95;
+    utterance.onend = () => setDeterrentSpeaking(false);
+    utterance.onerror = () => setDeterrentSpeaking(false);
+    window.speechSynthesis.cancel();
+    setSpeaking(false);
+    setDeterrentSpeaking(true);
     window.speechSynthesis.speak(utterance);
   }
 
@@ -259,6 +282,38 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     : '#';
 
   const activeTactics = result.tactics.filter((t) => t.score > 0);
+  const tacticMap = new Map(result.tactics.map((t) => [t.id, t]));
+  const authorityTactic = tacticMap.get('authority');
+  const urgencyTactic = tacticMap.get('urgency');
+  const secrecyTactic = tacticMap.get('secrecy');
+  const emotionalTactic = tacticMap.get('emotional');
+  const coercionTactic = tacticMap.get('coercion');
+
+  const hookAnatomyBars = [
+    {
+      label: 'Authority Impersonation',
+      example: authorityTactic?.matches[0] ?? 'e.g., CBI / Bank / TRAI / Meesho',
+      score: authorityTactic?.score ?? 0,
+    },
+    {
+      label: 'Artificial Urgency',
+      example: urgencyTactic?.matches[0] ?? 'e.g., "30 minutes", "Immediate arrest"',
+      score: urgencyTactic?.score ?? 0,
+    },
+    {
+      label: 'Isolation / Secrecy',
+      example:
+        secrecyTactic?.matches[0] ??
+        emotionalTactic?.matches[0] ??
+        'e.g., "Don\'t tell family", "Stay on line"',
+      score: Math.max(secrecyTactic?.score ?? 0, emotionalTactic?.score ?? 0),
+    },
+    {
+      label: 'Asset Extraction',
+      example: coercionTactic?.matches[0] ?? 'e.g., UPI QR, OTP, AnyDesk, *401*',
+      score: coercionTactic?.score ?? 0,
+    },
+  ];
 
   return (
     <section className="space-y-6" aria-live="polite">
@@ -296,14 +351,36 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleSpeak}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm border border-slate-200 hover:bg-slate-100 transition"
-          >
-            {speaking ? <VolumeX className="h-4 w-4 text-rose-600" /> : <Volume2 className="h-4 w-4 text-indigo-600" />}
-            {speaking ? 'Stop Voice' : 'Listen Calmly'}
-          </button>
+          <div className="flex flex-col gap-2 shrink-0">
+            {result.riskLevel !== 'LIKELY_SAFE' && (
+              <button
+                type="button"
+                onClick={toggleSpeakerphoneDeterrent}
+                className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold shadow-sm transition ${
+                  deterrentSpeaking
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-rose-600 text-white hover:bg-rose-700'
+                }`}
+              >
+                {deterrentSpeaking ? (
+                  <VolumeX className="h-4 w-4 text-rose-300" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+                {deterrentSpeaking
+                  ? 'Stop Deterrent Voice'
+                  : 'Play Shield Voice on Speakerphone'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleSpeak}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm border border-slate-200 hover:bg-slate-100 transition"
+            >
+              {speaking ? <VolumeX className="h-4 w-4 text-rose-600" /> : <Volume2 className="h-4 w-4 text-indigo-600" />}
+              {speaking ? 'Stop Voice' : 'Listen Calmly'}
+            </button>
+          </div>
         </div>
 
         {/* Risk Meter Bar */}
@@ -319,6 +396,55 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
 
       {/* 60-Second Cooling-Off Shield Timer */}
       <CoolingOffTimer checkId={result.checkId} riskLevel={result.riskLevel} />
+
+      {/* Stage 02: Visual Hook Anatomy Meter */}
+      {!simpleMode && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-800">
+                Stage 02: Psychological &ldquo;Hook&rdquo; Anatomy
+              </h3>
+              <p className="text-xs text-slate-500">
+                Real-time breakdown of the 4 manipulation levers scammers use before money or data is lost.
+              </p>
+            </div>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+              {hookAnatomyBars.filter((b) => b.score > 0).length} / 4 levers active
+            </span>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {hookAnatomyBars.map((bar) => {
+              const active = bar.score > 0;
+              return (
+                <div key={bar.label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">{bar.label}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                        active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {bar.score}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        active ? 'bg-rose-600' : 'bg-emerald-500/40'
+                      }`}
+                      style={{ width: `${active ? Math.max(12, bar.score) : 4}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 truncate text-[11px] text-slate-600" title={bar.example}>
+                    {bar.example}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* What To Do Right Now + Official Reality Check */}
       <div className="grid gap-6 lg:grid-cols-2">
