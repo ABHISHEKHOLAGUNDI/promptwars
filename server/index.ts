@@ -1,0 +1,317 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { enrichWithWorkersAi } from './ai';
+import { redactSensitiveText, runForensicAnalysis } from './forensics';
+import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from './types';
+
+const app = new Hono<{ Bindings: Env }>();
+
+const analyzeSchema = z.object({
+  text: z.string().trim().min(3, 'Please enter at least a few words or a link to check.').max(4000),
+  mode: z.enum(['call', 'message', 'link', 'upi']).default('message'),
+  url: z.string().trim().max(500).optional(),
+});
+
+const createFamilyCheckSchema = z.object({
+  userLabel: z.string().trim().min(1).max(60).default('Family Member'),
+  claimedIdentity: z.string().trim().min(1).max(100).default('Unknown Caller / Sender'),
+  scamCategory: z.string().trim().min(1).max(100),
+  riskScore: z.number().int().min(0).max(100),
+  riskLevel: z.enum(['HIGH_RISK', 'SUSPICIOUS', 'LIKELY_SAFE']),
+  safeWordHint: z.string().trim().max(120).optional(),
+  summary: z.string().trim().min(1).max(500),
+  redFlags: z.array(z.string().trim().max(240)).max(6).default([]),
+});
+
+const respondFamilyCheckSchema = z.object({
+  status: z.enum(['confirmed_scam', 'marked_safe']),
+  responderName: z.string().trim().min(1).max(60).default('Trusted Contact'),
+  responderNote: z.string().trim().max(300).optional(),
+});
+
+function createShortId(prefix: string): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${prefix}_${hex}`;
+}
+
+function computeRiskLevel(score: number): RiskLevel {
+  if (score >= 60) return 'HIGH_RISK';
+  if (score >= 28) return 'SUSPICIOUS';
+  return 'LIKELY_SAFE';
+}
+
+app.get('/api/health', async (c) => {
+  let dbReady = false;
+  try {
+    await c.env.DB.prepare('SELECT 1 AS ok').first();
+    dbReady = true;
+  } catch {
+    dbReady = false;
+  }
+
+  return c.json({
+    ok: true,
+    service: 'pausefirst-fraud-shield',
+    dbReady,
+    aiAvailable: Boolean(c.env.AI),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.post('/api/analyze', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = analyzeSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      { error: parsed.error.issues[0]?.message ?? 'Invalid analysis request.' },
+      400,
+    );
+  }
+
+  const { text, mode, url } = parsed.data;
+  const checkId = createShortId('chk');
+  const analyzedAt = new Date().toISOString();
+
+  const draft = await runForensicAnalysis(text, mode, url);
+  const aiEnrichment = await enrichWithWorkersAi(c.env, text, draft);
+
+  // Guardrail: never allow AI adjustment to downgrade a clear high-risk deterministic hook below 60
+  const adjustedScore = aiEnrichment
+    ? Math.max(
+        draft.riskLevel === 'HIGH_RISK' ? 60 : 0,
+        Math.min(99, draft.riskScore + aiEnrichment.scoreAdjustment),
+      )
+    : draft.riskScore;
+
+  const riskLevel = computeRiskLevel(adjustedScore);
+  const headline =
+    riskLevel === 'HIGH_RISK'
+      ? `STOP — ${draft.scamCategory} Detected`
+      : riskLevel === 'SUSPICIOUS'
+        ? `PAUSE & VERIFY — ${draft.scamCategory}`
+        : 'Low Scam Risk — Still Verify Independently';
+
+  const result: AnalysisResult = {
+    checkId,
+    mode,
+    scamCategory: draft.scamCategory,
+    riskScore: adjustedScore,
+    riskLevel,
+    headline,
+    calmSummary: aiEnrichment?.calmSummary ?? draft.calmSummary,
+    whyItIsATrap: aiEnrichment?.whyItIsATrap ?? draft.whyItIsATrap,
+    realityCheck: draft.realityCheck,
+    actionSteps: aiEnrichment?.actionSteps ?? draft.actionSteps,
+    sayThisScripts: aiEnrichment?.sayThisScripts ?? draft.sayThisScripts,
+    tactics: draft.tactics,
+    urlInspections: draft.urlInspections,
+    helplines: draft.helplines,
+    aiPowered: Boolean(aiEnrichment),
+    aiModel: aiEnrichment?.aiModel ?? null,
+    analyzedAt,
+  };
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO scam_checks (
+        id, mode, scam_category, risk_score, risk_level, summary, tactics_json, redacted_preview, ai_powered, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        checkId,
+        mode,
+        result.scamCategory,
+        result.riskScore,
+        result.riskLevel,
+        result.calmSummary,
+        JSON.stringify(result.tactics.filter((t) => t.score > 0).map((t) => t.label)),
+        redactSensitiveText(text),
+        result.aiPowered ? 1 : 0,
+        analyzedAt,
+      )
+      .run();
+  } catch {
+    // Non-fatal in case local DB hasn't been migrated yet
+  }
+
+  return c.json(result);
+});
+
+app.post('/api/family-checks', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = createFamilyCheckSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid family verification payload.' }, 400);
+  }
+
+  const id = createShortId('fam');
+  const createdAt = new Date().toISOString();
+  const data = parsed.data;
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO family_verifications (
+        id, user_label, claimed_identity, scam_category, risk_score, risk_level,
+        safe_word_hint, summary, red_flags_json, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    )
+      .bind(
+        id,
+        data.userLabel,
+        data.claimedIdentity,
+        data.scamCategory,
+        data.riskScore,
+        data.riskLevel,
+        data.safeWordHint ?? null,
+        data.summary,
+        JSON.stringify(data.redFlags),
+        createdAt,
+      )
+      .run();
+  } catch {
+    return c.json({ error: 'Database unavailable for family verification.' }, 503);
+  }
+
+  const record: FamilyVerificationRecord = {
+    id,
+    userLabel: data.userLabel,
+    claimedIdentity: data.claimedIdentity,
+    scamCategory: data.scamCategory,
+    riskScore: data.riskScore,
+    riskLevel: data.riskLevel,
+    safeWordHint: data.safeWordHint ?? null,
+    summary: data.summary,
+    redFlags: data.redFlags,
+    status: 'pending',
+    responderName: null,
+    responderNote: null,
+    createdAt,
+    respondedAt: null,
+  };
+
+  return c.json({ record, verifyPath: `/verify/${id}` }, 201);
+});
+
+app.get('/api/family-checks/:id', async (c) => {
+  const id = c.req.param('id');
+  try {
+    const row = await c.env.DB.prepare('SELECT * FROM family_verifications WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+
+    if (!row) {
+      return c.json({ error: 'Verification check-in not found.' }, 404);
+    }
+
+    let redFlags: string[] = [];
+    try {
+      redFlags = JSON.parse(String(row.red_flags_json ?? '[]')) as string[];
+    } catch {
+      redFlags = [];
+    }
+
+    const record: FamilyVerificationRecord = {
+      id: String(row.id),
+      userLabel: String(row.user_label),
+      claimedIdentity: String(row.claimed_identity),
+      scamCategory: String(row.scam_category),
+      riskScore: Number(row.risk_score),
+      riskLevel: row.risk_level as RiskLevel,
+      safeWordHint: row.safe_word_hint ? String(row.safe_word_hint) : null,
+      summary: String(row.summary),
+      redFlags,
+      status: row.status as FamilyVerificationRecord['status'],
+      responderName: row.responder_name ? String(row.responder_name) : null,
+      responderNote: row.responder_note ? String(row.responder_note) : null,
+      createdAt: String(row.created_at),
+      respondedAt: row.responded_at ? String(row.responded_at) : null,
+    };
+
+    return c.json({ record });
+  } catch {
+    return c.json({ error: 'Unable to load family verification.' }, 503);
+  }
+});
+
+app.post('/api/family-checks/:id/respond', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = respondFamilyCheckSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message ?? 'Invalid response.' }, 400);
+  }
+
+  const respondedAt = new Date().toISOString();
+  const { status, responderName, responderNote } = parsed.data;
+
+  try {
+    const update = await c.env.DB.prepare(
+      `UPDATE family_verifications
+       SET status = ?, responder_name = ?, responder_note = ?, responded_at = ?
+       WHERE id = ?`,
+    )
+      .bind(status, responderName, responderNote ?? null, respondedAt, id)
+      .run();
+
+    if ((update.meta?.changes ?? 0) === 0) {
+      return c.json({ error: 'Verification check-in not found.' }, 404);
+    }
+
+    return c.json({ ok: true, id, status, responderName, responderNote: responderNote ?? null, respondedAt });
+  } catch {
+    return c.json({ error: 'Failed to save family response.' }, 503);
+  }
+});
+
+app.get('/api/stats', async (c) => {
+  try {
+    const totals = await c.env.DB.prepare(
+      `SELECT
+        COUNT(*) AS totalChecks,
+        SUM(CASE WHEN risk_level = 'HIGH_RISK' THEN 1 ELSE 0 END) AS highRiskStopped,
+        SUM(CASE WHEN risk_level = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspiciousFlagged
+       FROM scam_checks`,
+    ).first<{ totalChecks: number; highRiskStopped: number | null; suspiciousFlagged: number | null }>();
+
+    const categories = await c.env.DB.prepare(
+      `SELECT scam_category AS category, COUNT(*) AS count
+       FROM scam_checks
+       GROUP BY scam_category
+       ORDER BY count DESC
+       LIMIT 5`,
+    ).all<{ category: string; count: number }>();
+
+    const recent = await c.env.DB.prepare(
+      `SELECT id, mode, scam_category AS scamCategory, risk_score AS riskScore, risk_level AS riskLevel, created_at AS createdAt
+       FROM scam_checks
+       ORDER BY created_at DESC
+       LIMIT 6`,
+    ).all();
+
+    return c.json({
+      totalChecks: Number(totals?.totalChecks ?? 0),
+      highRiskStopped: Number(totals?.highRiskStopped ?? 0),
+      suspiciousFlagged: Number(totals?.suspiciousFlagged ?? 0),
+      topCategories: categories.results ?? [],
+      recentChecks: recent.results ?? [],
+    });
+  } catch {
+    return c.json({
+      totalChecks: 0,
+      highRiskStopped: 0,
+      suspiciousFlagged: 0,
+      topCategories: [],
+      recentChecks: [],
+    });
+  }
+});
+
+app.all('*', async (c) => {
+  if (c.env.ASSETS) {
+    return c.env.ASSETS.fetch(c.req.raw);
+  }
+  return c.notFound();
+});
+
+export default app;
