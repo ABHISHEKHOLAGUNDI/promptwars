@@ -10,7 +10,9 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  MessageCircleReply,
   PhoneCall,
+  Send,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -34,6 +36,15 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [speaking, setSpeaking] = useState(false);
 
+  // Live follow-up scammer rebuttal coach state
+  const [followUpInput, setFollowUpInput] = useState('');
+  const [rebuttalLoading, setRebuttalLoading] = useState(false);
+  const [rebuttal, setRebuttal] = useState<{
+    realityTruth: string;
+    sayNow: string;
+    nextAction: string;
+  } | null>(null);
+
   // Family co-pilot check-in state
   const [userLabel, setUserLabel] = useState('Mom / Dad');
   const [claimedIdentity, setClaimedIdentity] = useState(result.scamCategory);
@@ -48,6 +59,8 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     setFamilyRecord(null);
     setFamilyError(null);
     setCheckedSteps({});
+    setRebuttal(null);
+    setFollowUpInput('');
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       setSpeaking(false);
@@ -145,6 +158,35 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
       setTimeout(() => setCopiedScriptIdx(null), 2000);
     } catch {
       // Ignore clipboard permission failure
+    }
+  }
+
+  async function askFollowUpRebuttal(promptText?: string) {
+    const query = (promptText ?? followUpInput).trim();
+    if (query.length < 2) return;
+    setFollowUpInput(query);
+    setRebuttalLoading(true);
+    try {
+      const res = await fetch('/api/rebuttal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scamCategory: result.scamCategory,
+          originalSummary: result.calmSummary,
+          scammerFollowUp: query,
+        }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        realityTruth: string;
+        sayNow: string;
+        nextAction: string;
+      };
+      setRebuttal(data);
+    } catch {
+      // Silent ignore
+    } finally {
+      setRebuttalLoading(false);
     }
   }
 
@@ -379,11 +421,17 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h3 className="text-lg font-bold text-slate-900">Detected Red Flags</h3>
+            <h3 className="text-lg font-bold text-slate-900">
+              {result.riskLevel === 'LIKELY_SAFE' ? 'Why It Looks Safe' : 'Detected Red Flags'}
+            </h3>
             <ul className="mt-3 space-y-2">
               {result.whyItIsATrap.map((reason, idx) => (
                 <li key={idx} className="flex items-start gap-2.5 text-sm text-slate-700">
-                  <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+                  <span
+                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                      result.riskLevel === 'LIKELY_SAFE' ? 'bg-emerald-500' : 'bg-rose-500'
+                    }`}
+                  />
                   <span>{reason}</span>
                 </li>
               ))}
@@ -391,6 +439,85 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
           </div>
         </div>
       </div>
+
+      {/* Live Follow-Up Rebuttal Coach (Active during ongoing high-risk/suspicious call) */}
+      {result.riskLevel !== 'LIKELY_SAFE' && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-6 shadow-sm space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-rose-600 p-2.5 text-white shrink-0">
+              <MessageCircleReply className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Still on the call? What is the caller threatening right now?
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Tap or type their latest threat to get an instant 10-second counter-truth &amp; reply to break their pressure.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {[
+              'They say police van is coming in 15 minutes',
+              'They refuse to give our Family Safe-Word',
+              'They say my bank account freezes if I hang up',
+            ].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={rebuttalLoading}
+                onClick={() => void askFollowUpRebuttal(chip)}
+                className="rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 transition"
+              >
+                &ldquo;{chip}&rdquo;
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={followUpInput}
+              onChange={(e) => setFollowUpInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void askFollowUpRebuttal();
+              }}
+              placeholder='Type what they just said (e.g., "They told me not to tell my son")...'
+              className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void askFollowUpRebuttal()}
+              disabled={rebuttalLoading || followUpInput.trim().length < 2}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {rebuttalLoading ? 'Thinking...' : 'Counter'}
+            </button>
+          </div>
+
+          {rebuttal && (
+            <div className="rounded-xl border border-rose-200 bg-white p-4 space-y-2.5">
+              <p className="text-xs font-bold text-rose-800">
+                Reality Check: <span className="font-semibold text-slate-800">{rebuttal.realityTruth}</span>
+              </p>
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-slate-900">Say right now: &ldquo;{rebuttal.sayNow}&rdquo;</p>
+                <button
+                  type="button"
+                  onClick={() => speakSingleScript(rebuttal.sayNow)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Play Aloud
+                </button>
+              </div>
+              <p className="text-xs font-bold text-emerald-800">Next action: {rebuttal.nextAction}</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Verified Official Channels vs Scammer Claim */}
       {result.officialMatches && result.officialMatches.length > 0 && (

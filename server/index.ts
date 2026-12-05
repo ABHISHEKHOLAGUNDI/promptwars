@@ -1,6 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { enrichWithWorkersAi, inspectScreenshotWithOpenAi, transcribeAudioWithOpenAi } from './ai';
+import {
+  enrichWithWorkersAi,
+  generateFollowUpRebuttal,
+  inspectScreenshotWithOpenAi,
+  transcribeAudioWithOpenAi,
+} from './ai';
 import { redactSensitiveText, runForensicAnalysis } from './forensics';
 import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from './types';
 
@@ -192,6 +197,38 @@ app.post('/api/analyze', async (c) => {
   }
 
   return c.json(result);
+});
+
+app.post('/api/rebuttal', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const schema = z.object({
+    scamCategory: z.string().trim().min(2).max(120),
+    originalSummary: z.string().trim().min(2).max(600),
+    scammerFollowUp: z.string().trim().min(2).max(600),
+  });
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'Please enter what the caller just said.' }, 400);
+  }
+
+  const rebuttal = await generateFollowUpRebuttal(
+    c.env,
+    parsed.data.scamCategory,
+    parsed.data.originalSummary,
+    parsed.data.scammerFollowUp,
+  );
+
+  if (!rebuttal) {
+    return c.json({
+      realityTruth:
+        'Scammers always escalate fear when you hesitate. Legitimate officials never forbid you from hanging up.',
+      sayNow: 'I am ending this call now and verifying directly through official channels.',
+      nextAction: 'Hang up immediately and contact a family member or dial 1930.',
+      model: 'fallback-rule',
+    });
+  }
+
+  return c.json(rebuttal);
 });
 
 app.post('/api/family-checks', async (c) => {

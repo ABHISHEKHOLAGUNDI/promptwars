@@ -380,3 +380,85 @@ export async function transcribeAudioWithOpenAi(
 
   return null;
 }
+
+/**
+ * Provides an instant in-call counter-rebuttal when a scammer escalates pressure after the initial warning.
+ */
+export async function generateFollowUpRebuttal(
+  env: Env,
+  scamCategory: string,
+  originalSummary: string,
+  scammerFollowUp: string,
+): Promise<{
+  realityTruth: string;
+  sayNow: string;
+  nextAction: string;
+  model: string;
+} | null> {
+  if (!env.OPENAI_API_KEY) return null;
+
+  for (const model of [PRIMARY_OPENAI_MODEL, FAST_OPENAI_MODEL]) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.15,
+          max_tokens: 320,
+          response_format: { type: 'json_object' },
+          messages: [
+            {
+              role: 'system',
+              content: `${FRAUD_DOMAIN_KNOWLEDGE}\n\nTASK: The user is STILL on the call/chat and the scammer just escalated with a new threat or excuse. Give an immediate 10-second calm counter-response in plain English. Return ONLY valid JSON with keys: "realityTruth" (1 crisp reassuring sentence exposing why this new threat is fake), "sayNow" (1 short firm sentence the user can read aloud right now), "nextAction" (1 immediate physical action like disconnecting or calling 1930).`,
+            },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                scamCategory,
+                originalSummary,
+                scammerFollowUp: scammerFollowUp.slice(0, 600),
+              }),
+            },
+          ],
+        }),
+      });
+
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string } }[];
+      };
+      const parsed = parseJsonObject(data.choices?.[0]?.message?.content);
+      if (!parsed) continue;
+
+      return {
+        realityTruth:
+          typeof parsed.realityTruth === 'string' && parsed.realityTruth.trim()
+            ? parsed.realityTruth.trim()
+            : 'Real Police, CBI, and Banks never use threats or countdowns to block you from hanging up.',
+        sayNow:
+          typeof parsed.sayNow === 'string' && parsed.sayNow.trim()
+            ? parsed.sayNow.trim()
+            : 'I am disconnecting now and calling the official helpline directly. Goodbye.',
+        nextAction:
+          typeof parsed.nextAction === 'string' && parsed.nextAction.trim()
+            ? parsed.nextAction.trim()
+            : 'End the call immediately and dial 1930 or message your family.',
+        model: `openai/${model}`,
+      };
+    } catch {
+      // Try next model
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  return null;
+}
