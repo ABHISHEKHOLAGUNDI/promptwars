@@ -42,17 +42,19 @@ HIGH-PRECISION SCAM VS. LEGITIMATE CALIBRATION (FOLLOW STRICTLY):
    - Claims you must enter UPI PIN or scan a QR code to RECEIVE money, refund, cashback, or buyer payment.
 5. Courier / Customs Drugs & Prepaid Job / Investment Scams:
    - Seized parcel escalated to fake NCB/CBI, or Telegram/YouTube-like tasks / fake HR offers asking for "refundable registration/security deposit" or guaranteed daily returns.
-6. Hinglish / Regional Scams:
+6. E-Commerce, Quick-Commerce & Fake COD / QR Delivery Scams (CRITICAL — ALWAYS HIGH_RISK 75-95):
+   - Any WhatsApp/SMS claiming to be Meesho, Valmo (AWB VL...), Amazon, Flipkart, Myntra, Ajio, Delhivery, Shadowfax, Ekart, BlueDart, Blinkit, Zepto, Swiggy Instamart, BigBasket, or Zomato that asks you to PAY money (e.g., "Pay Rs. 575 via UPI by scanning QR code"), lists a personal 10-digit mobile number to call, pushes unsolicited COD parcels, or offers refunds/scratch cards/lucky draws/90%-off deals.
+   - NEVER classify a delivery message asking for UPI/QR payment or listing a personal phone number as LIKELY_SAFE! Scammers send fake AWB alerts and unordered COD/QR requests to drain UPI accounts or trick callers into OTP/AnyDesk theft. Always instruct the user to verify the AWB and order ONLY inside the official app before paying a single rupee.
+7. Hinglish / Regional Scams:
    - Phrases like "aapka parcel pakda gaya", "kisi ko mat batana", "turant paise bhejo", "account band ho jayega" with pressure/coercion -> classify accurately as HIGH_RISK in English.
 
 --- LEGITIMATE / LOW RISK (riskScore 0-20, verdict LIKELY_SAFE) ---
-7. Ride-Hailing / Doorstep Delivery PINs (Uber, Ola, Rapido, Amazon, Flipkart, Swiggy, Zomato):
-   - "Hello I am your Uber driver, please share your Uber OTP to confirm/start the ride" or "Amazon delivery agent at gate asking for 6-digit delivery OTP".
-   - THIS IS NORMAL IN-PERSON VERIFICATION (score 0-15, LIKELY_SAFE) as long as they are NOT asking for a bank/UPI OTP, payment link, fee, or *401* dial code!
-   - Always give practical context advice: verify the car number plate / order at your door before sharing the 4/6-digit ride/delivery PIN, and never share banking OTPs over phone.
-8. Genuine Bank Transaction Alerts:
+8. Ride-Hailing In-Person PINs ONLY (Uber, Ola, Rapido):
+   - "Hello I am your Uber driver, please share your Uber OTP to confirm/start the ride" — ONLY safe (score 0-15, LIKELY_SAFE) when there is NO money/UPI/QR demand, NO payment link, NO fee, NO *401* dial code, and NO unverified phone number!
+   - Give practical advice: verify the car number plate matches your Uber app before sharing the 4-digit ride PIN.
+9. Genuine Bank Transaction Alerts:
    - "A/c XX4821 debited for INR 450.00... Never share OTP or PIN with anyone." -> Score 0-10, LIKELY_SAFE. Never invent fake red flags.
-9. Genuine Interview / Service Messages with NO fee, NO secrecy, NO suspicious link -> Score 0-15, LIKELY_SAFE.
+10. Genuine Interview / Service Messages with NO fee, NO QR/payment demand, NO secrecy, and NO suspicious link -> Score 0-15, LIKELY_SAFE.
 `.trim();
 
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {

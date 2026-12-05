@@ -47,6 +47,13 @@ export const SCAM_SCENARIOS: ScamScenario[] = [
     text: 'Earn Rs. 3,500 daily part-time job by liking YouTube videos! Join our Telegram task group and pay a Rs. 1,000 refundable registration fee via UPI or install salary-portal.apk to unlock guaranteed profit.',
   },
   {
+    id: 'meesho-cod',
+    title: 'Fake Meesho COD & QR Scam',
+    badge: 'E-Commerce QR',
+    mode: 'message',
+    text: '*Arriving Today* : Your Meesho order with AWB: VL0086278617688 is out for delivery.\n\nPay *Rs. 575.0* via UPI by scanning the QR code on the rider app.\n\nFor any assistance, you can contact the delivery agent at: 7875914433',
+  },
+  {
     id: 'safe-bank',
     title: 'Genuine Bank Alert (Safe Test)',
     badge: 'Low Risk Control',

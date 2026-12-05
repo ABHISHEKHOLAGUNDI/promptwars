@@ -94,11 +94,11 @@ const LIVE_RADAR_RULES: { id: string; label: string; regex: RegExp }[] = [
   { id: 'urgency', label: 'Urgency / Deadline', regex: /\b(within\s*\d+|immediately|right now|last warning|arrest warrant|account.*block|turant|band ho jayega)\b/i },
   { id: 'secrecy', label: 'Isolation / Secrecy', regex: /\b(do not hang up|don't hang up|keep camera|tell anyone|secret|confidential|mat batana)\b/i },
   { id: 'authority', label: 'Authority Spoofing', regex: /\b(cbi|digital arrest|cyber\s*crime|police|rbi|customs|trai|fedex|kyc)\b/i },
-  { id: 'coercion', label: 'Money / Safe Account / AnyDesk', regex: /\b(safe account|transfer\s*(money|rs|inr|₹)|upi\s*pin|share\s*(your\s*)?(bank|card|cvv)\s*(otp|pin)|anydesk|teamviewer|\.apk|\*401\*|registration fee)\b/i },
+  { id: 'coercion', label: 'Money / Safe Account / QR / AnyDesk', regex: /\b(safe account|transfer\s*(money|rs|inr|₹)|pay\s*\*?(?:rs\.?|inr|₹)\s*[\d,.]+|via\s*upi|scan(?:ning)?\s*(?:the\s*)?qr|upi\s*pin|share\s*(your\s*)?(bank|card|cvv)\s*(otp|pin)|anydesk|teamviewer|\.apk|\*401\*|registration fee)\b/i },
   { id: 'emotional', label: 'Relative Emergency', regex: /\b(accident|hospital|new number|phone.*broken|don't tell mom)\b/i },
 ];
 
-const QUICK_SCENARIO_IDS = ['digital-arrest', 'voice-clone', 'bank-kyc', 'safe-bank', 'safe-uber'];
+const QUICK_SCENARIO_IDS = ['digital-arrest', 'meesho-cod', 'voice-clone', 'bank-kyc', 'safe-bank', 'safe-uber'];
 
 export function HomePage() {
   const [tab, setTab] = useState<WorkspaceTab>('check');

@@ -46,8 +46,8 @@ const TACTIC_RULES: TacticRule[] = [
     weight: 22,
     patterns: [
       { regex: /\b(digital arrest|cyber\s*(crime|cell|police)|cbi|central bureau|enforcement directorate|narcotics|ncb|trai|rbi|reserve bank|income tax|sebi|interpol)\b/gi, tag: 'Police / CBI / Govt agency claim' },
-      { regex: /\b(customs|fedex|dhl|bluedart|india post|parcel\s*(seized|held|stuck)|illegal parcel|drugs?\s*(in|inside)\s*parcel|aadhaar\s*(misused|linked|suspended))\b/gi, tag: 'Courier / Customs / Aadhaar claim' },
-      { regex: /\b(kyc\s*(pending|expired|update|blocked)|pan\s*(card\s*)?(update|expired)|sbi|hdfc|icici|axis\s*bank|paytm\s*kyc|electricity\s*(bill|power)\s*(cut|disconnect))\b/gi, tag: 'Bank KYC / Utility claim' },
+      { regex: /\b(customs|fedex|dhl|bluedart|india post|delhivery|shadowfax|ekart|valmo|xpressbees|ecom\s*express|dtdc|awb\s*[:#-]?\s*[a-z0-9-]+|parcel\s*(seized|held|stuck)|illegal parcel|drugs?\s*(in|inside)\s*parcel|aadhaar\s*(misused|linked|suspended))\b/gi, tag: 'Courier / Logistics / AWB claim' },
+      { regex: /\b(meesho|amazon|flipkart|myntra|ajio|nykaa|snapdeal|blinkit|zepto|instamart|bigbasket|swiggy|zomato|kyc\s*(pending|expired|update|blocked)|pan\s*(card\s*)?(update|expired)|sbi|hdfc|icici|axis\s*bank|paytm\s*kyc|electricity\s*(bill|power)\s*(cut|disconnect))\b/gi, tag: 'E-Commerce / Quick-Commerce / Bank claim' },
     ],
   },
   {
@@ -57,7 +57,7 @@ const TACTIC_RULES: TacticRule[] = [
     weight: 28,
     patterns: [
       { regex: /\b(safe account|escrow account|rbi\s*verification|security deposit|refundable deposit|processing fee|registration fee|clearance fee|customs duty|release fee)\b/gi, tag: 'Fake verification / clearance fee' },
-      { regex: /\b(share\s*(your\s*)?(otp|pin|cvv|mpin)|send\s*(money|rs\.?|inr|₹)|transfer\s*(money|funds|rs\.?|inr|₹)|upi\s*pin|scan\s*(the\s*)?qr\s*(code)?\s*(to\s*)?(receive|get|claim))\b/gi, tag: 'OTP / PIN / QR payment demand' },
+      { regex: /\b(share\s*(your\s*)?(otp|pin|cvv|mpin)|send\s*(money|rs\.?|inr|₹)|transfer\s*(money|funds|rs\.?|inr|₹)|pay\s*\*?(rs\.?|inr|₹)\s*[\d,.]+|via\s*upi|upi\s*pin|scan(?:ning)?\s*(the\s*)?qr\s*(code)?)\b/gi, tag: 'Payment / UPI / QR / PIN demand' },
       { regex: /\b(anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(your\s*)?screen|download\s*(this\s*)?(app|apk)|\.apk|\*401\*|\*\*21\*|\*21\*)\b/gi, tag: 'Remote-access / APK / call-forwarding trap' },
       { regex: /\b(prepaid task|like and subscribe|telegram\s*(task|group|channel)|guaranteed\s*(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)\s*rs\.?\s*\d+)\b/gi, tag: 'Task / guaranteed-return job trap' },
     ],
@@ -187,6 +187,18 @@ const PLAYBOOKS: Record<string, Playbook> = {
     ],
     sayThisScripts: [
       'I will verify my KYC directly at my bank branch or via the official app. Do not contact me here.',
+    ],
+  },
+  'E-Commerce / COD & QR Delivery Scam': {
+    realityCheck:
+      'Scammers blast fake or unsolicited Meesho, Amazon, Flipkart, Valmo, and quick-commerce "out for delivery — pay via UPI / scan QR" messages with personal 10-digit numbers to collect money for unordered parcels or steal UPI/OTP access.',
+    actionSteps: [
+      'Do NOT scan any QR code, pay via UPI, or call the 10-digit mobile number listed in the SMS/WhatsApp message.',
+      'Open the official Meesho, Amazon, Flipkart, Blinkit, or Zepto app directly and check "My Orders" to verify if this AWB and Rs. amount actually exist.',
+      'If a rider shows up with an unordered COD parcel or demands pre-payment over phone, refuse the parcel and report it on 1930 or cybercrime.gov.in.',
+    ],
+    sayThisScripts: [
+      'I did not authorize any payment on WhatsApp. I will only verify and pay inside the official app.',
     ],
   },
   'Courier & Customs Trap': {
@@ -427,6 +439,13 @@ function classifyScamCategory(
     );
   if (hasDigitalArrest) return 'Digital Arrest / Fake Police & CBI';
 
+  const hasEcommerceCod =
+    /(meesho|valmo|amazon|flipkart|myntra|ajio|nykaa|blinkit|zepto|instamart|bigbasket|swiggy|zomato|delhivery|shadowfax|ekart|awb)/i.test(
+      rawText,
+    ) &&
+    /(pay|upi|qr|rs\.?|inr|₹|refund|cashback|prize|scratch|cod|delivery agent)/i.test(rawText);
+  if (hasEcommerceCod) return 'E-Commerce / COD & QR Delivery Scam';
+
   const hasCourier = /(fedex|dhl|bluedart|india post|customs|illegal parcel|parcel\s*(seized|held|stuck))/i.test(
     rawText,
   );
@@ -543,6 +562,42 @@ const OFFICIAL_REFERENCES: { pattern: RegExp; ref: OfficialReference }[] = [
     },
   },
   {
+    pattern: /\b(meesho|valmo)\b/i,
+    ref: {
+      entity: 'Meesho / Valmo Logistics',
+      officialDomain: 'meesho.com / valmo.in',
+      officialHelpline: '080-61799600 (In-app Support)',
+      verificationRule: 'Always verify AWB & COD amount inside the official Meesho app before scanning any QR or paying a rider.',
+    },
+  },
+  {
+    pattern: /\b(amazon)\b/i,
+    ref: {
+      entity: 'Amazon India',
+      officialDomain: 'amazon.in',
+      officialHelpline: '1800 3000 9009 (In-app Support)',
+      verificationRule: 'Amazon never asks for pre-payment via WhatsApp QR codes or *401* dial codes.',
+    },
+  },
+  {
+    pattern: /\b(flipkart|ekart)\b/i,
+    ref: {
+      entity: 'Flipkart / Ekart',
+      officialDomain: 'flipkart.com / ekartlogistics.com',
+      officialHelpline: '044-45614700 (In-app Support)',
+      verificationRule: 'Only confirm orders and refunds inside the official Flipkart app — ignore lucky draws and personal helpline numbers.',
+    },
+  },
+  {
+    pattern: /\b(blinkit|zepto|instamart|swiggy|zomato|bigbasket)\b/i,
+    ref: {
+      entity: 'Quick-Commerce (Blinkit / Zepto / Swiggy / Zomato)',
+      officialDomain: 'blinkit.com / zepto.co.in / swiggy.com',
+      officialHelpline: 'In-app Help Center only',
+      verificationRule: 'Quick-commerce platforms never ask you to scan a QR code or enter UPI PIN to receive a refund.',
+    },
+  },
+  {
     pattern: /\b(fedex|dhl|bluedart|india post|customs|parcel)\b/i,
     ref: {
       entity: 'Courier & India Post / Customs',
@@ -611,19 +666,36 @@ export async function runForensicAnalysis(
   const upiCollectFlag =
     /(approve\s*(the\s*)?upi|upi\s*pin\s*(to\s*)?(receive|claim)|collect\s*request)/i.test(combinedText) ? 35 : 0;
 
-  // Reduce false positives on standard informational bank alerts or legitimate ride/delivery PINs
+  const hasPersonalPhoneContact =
+    /(contact|call|whatsapp|reach).{0,45}\b(?:\+?91[\s-]?)?[6-9]\d{9}\b/i.test(combinedText) ||
+    /\b(?:\+?91[\s-]?)?[6-9]\d{9}\b/.test(combinedText);
+  const hasEcommerceBrand =
+    /\b(meesho|valmo|amazon|flipkart|myntra|ajio|nykaa|blinkit|zepto|instamart|bigbasket|swiggy|zomato|delhivery|shadowfax|ekart|awb)\b/i.test(
+      combinedText,
+    );
+  const hasPaymentOrQrDemand =
+    /\b(pay|upi|qr|scan|rs\.?|inr|₹|refund|cashback|prize|cod)\b/i.test(combinedText);
+
+  const codQrTrapFlag =
+    hasEcommerceBrand && hasPaymentOrQrDemand && (hasPersonalPhoneContact || /\b(qr|upi|awb)\b/i.test(combinedText))
+      ? 35
+      : 0;
+
+  // Reduce false positives ONLY on standard informational bank alerts or non-payment ride PINs
   const hasAntiFraudDisclaimer =
     /(never share\s*(your\s*)?(otp|pin|cvv)|do not share otp|if not done by you)/i.test(combinedText) &&
     urlInspections.every((u) => u.riskFlags.length === 0) &&
     activeTactics.length <= 1;
 
   const isLegitRideOrDeliveryOtp =
-    /\b(uber|ola|rapido|swiggy|zomato|amazon|flipkart|blinkit|zepto)\b/i.test(combinedText) &&
+    /\b(uber|ola|rapido)\b/i.test(combinedText) &&
     /\b(otp|pin)\b/i.test(combinedText) &&
+    !hasPaymentOrQrDemand &&
+    !hasPersonalPhoneContact &&
     urlInspections.length === 0 &&
     activeTactics.length === 0;
 
-  let riskScore = Math.min(99, tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag);
+  let riskScore = Math.min(99, tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag + codQrTrapFlag);
   if (hasAntiFraudDisclaimer || isLegitRideOrDeliveryOtp) {
     riskScore = Math.min(riskScore, 15);
   }
@@ -654,6 +726,11 @@ export async function runForensicAnalysis(
   }
   if (upiCollectFlag > 0) {
     whyItIsATrap.push('UPI trap: You never need to enter your UPI PIN to RECEIVE money.');
+  }
+  if (codQrTrapFlag > 0) {
+    whyItIsATrap.push(
+      'E-commerce COD / QR risk: Demands UPI/QR payment and lists an unverified personal mobile number outside the official app.',
+    );
   }
   if (whyItIsATrap.length === 0) {
     whyItIsATrap.push('No high-pressure urgency, secrecy demands, or lookalike phishing links were found.');
