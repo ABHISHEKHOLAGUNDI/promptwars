@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  FileText,
   Globe,
   PhoneCall,
   Share2,
@@ -18,11 +19,13 @@ import type { AnalysisResult, FamilyVerificationRecord } from '../types';
 
 interface Props {
   result: AnalysisResult;
+  simpleMode?: boolean;
   onFamilyCreated?: () => void;
 }
 
-export function AnalysisReport({ result, onFamilyCreated }: Props) {
+export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: Props) {
   const [copiedScriptIdx, setCopiedScriptIdx] = useState<number | null>(null);
+  const [copiedComplaint, setCopiedComplaint] = useState(false);
   const [speaking, setSpeaking] = useState(false);
 
   // Family co-pilot check-in state
@@ -163,6 +166,30 @@ export function AnalysisReport({ result, onFamilyCreated }: Props) {
     }
   }
 
+  async function copyComplaintDraft() {
+    const urls = result.urlInspections.map((u) => u.url).join(', ') || 'None';
+    const draft = [
+      'PAUSEFIRST AI — CYBERCRIME INCIDENT SUMMARY (1930 / cybercrime.gov.in)',
+      `Check ID: ${result.checkId}`,
+      `Timestamp (UTC): ${result.analyzedAt}`,
+      `Suspected Scam Category: ${result.scamCategory}`,
+      `Risk Score: ${result.riskScore}/100 (${result.riskLevel})`,
+      `Suspect URLs: ${urls}`,
+      `Key Red Flags:\n- ${result.whyItIsATrap.join('\n- ')}`,
+      result.extractedText ? `Extracted Screenshot Text:\n${result.extractedText.slice(0, 600)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopiedComplaint(true);
+      setTimeout(() => setCopiedComplaint(false), 2500);
+    } catch {
+      // Ignore clipboard failure
+    }
+  }
+
   const verifyUrl = familyRecord
     ? `${window.location.origin}/verify/${familyRecord.id}`
     : '';
@@ -194,14 +221,14 @@ export function AnalysisReport({ result, onFamilyCreated }: Props) {
                 </span>
                 {result.aiPowered && (
                   <span className="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-semibold text-indigo-800">
-                    Workers AI Verified
+                    {result.aiModel?.startsWith('openai/') ? 'OpenAI Verified (gpt-4o-mini)' : 'Workers AI Verified'}
                   </span>
                 )}
               </div>
-              <h2 className={`mt-2 text-2xl font-extrabold tracking-tight ${theme.text}`}>
+              <h2 className={`mt-2 font-extrabold tracking-tight ${simpleMode ? 'text-2xl sm:text-3xl' : 'text-2xl'} ${theme.text}`}>
                 {result.headline}
               </h2>
-              <p className={`mt-2 text-base leading-relaxed ${theme.subtext}`}>
+              <p className={`mt-2 leading-relaxed ${simpleMode ? 'text-base sm:text-lg font-medium' : 'text-base'} ${theme.subtext}`}>
                 {result.calmSummary}
               </p>
             </div>
@@ -294,7 +321,33 @@ export function AnalysisReport({ result, onFamilyCreated }: Props) {
         </div>
       </div>
 
-      {/* Psychological Hook Breakdown */}
+      {/* Psychological Hook Breakdown & Screenshot OCR (Hidden in Parent Simple Mode) */}
+      {!simpleMode && (result.extractedText || (result.imageFindings && result.imageFindings.length > 0)) && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-6 shadow-sm">
+          <h3 className="text-lg font-bold text-slate-900">Screenshot OCR & Visual Scam Inspection</h3>
+          {result.imageFindings && result.imageFindings.length > 0 && (
+            <ul className="mt-3 space-y-1.5">
+              {result.imageFindings.map((finding, idx) => (
+                <li key={idx} className="text-sm font-semibold text-rose-800">
+                  • {finding}
+                </li>
+              ))}
+            </ul>
+          )}
+          {result.extractedText && (
+            <div className="mt-3 rounded-xl border border-indigo-100 bg-white p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Text Read From Screenshot
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                {result.extractedText}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!simpleMode && (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -338,9 +391,10 @@ export function AnalysisReport({ result, onFamilyCreated }: Props) {
           })}
         </div>
       </div>
+      )}
 
       {/* URL & Live DNS Inspection */}
-      {result.urlInspections.length > 0 && (
+      {!simpleMode && result.urlInspections.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex items-center gap-2">
             <Globe className="h-5 w-5 text-indigo-600" />
@@ -518,11 +572,30 @@ export function AnalysisReport({ result, onFamilyCreated }: Props) {
         )}
       </div>
 
-      {/* Official Helplines */}
+      {/* Official Helplines + 1930 Complaint Export */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-2">
-          <PhoneCall className="h-5 w-5 text-emerald-600" />
-          <h3 className="text-lg font-bold text-slate-900">Verified Official Helplines</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <PhoneCall className="h-5 w-5 text-emerald-600" />
+            <h3 className="text-lg font-bold text-slate-900">Verified Official Helplines</h3>
+          </div>
+          <button
+            type="button"
+            onClick={copyComplaintDraft}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 transition"
+          >
+            {copiedComplaint ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                Copied 1930 Incident Summary
+              </>
+            ) : (
+              <>
+                <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                Copy 1930 / cybercrime.gov.in Report
+              </>
+            )}
+          </button>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           {result.helplines.map((item, idx) => (

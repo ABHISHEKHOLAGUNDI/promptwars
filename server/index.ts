@@ -1,16 +1,29 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { enrichWithWorkersAi } from './ai';
+import { enrichWithWorkersAi, inspectScreenshotWithOpenAi } from './ai';
 import { redactSensitiveText, runForensicAnalysis } from './forensics';
 import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
 
-const analyzeSchema = z.object({
-  text: z.string().trim().min(3, 'Please enter at least a few words or a link to check.').max(4000),
-  mode: z.enum(['call', 'message', 'link', 'upi']).default('message'),
-  url: z.string().trim().max(500).optional(),
-});
+const analyzeSchema = z
+  .object({
+    text: z.string().trim().max(4000).optional().default(''),
+    mode: z.enum(['call', 'message', 'link', 'upi']).default('message'),
+    url: z.string().trim().max(500).optional(),
+    imageDataUrl: z
+      .string()
+      .max(4_000_000, 'Screenshot is too large (max ~3MB).')
+      .regex(
+        /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i,
+        'Unsupported image format. Please upload a PNG, JPG, or WebP screenshot.',
+      )
+      .optional(),
+  })
+  .refine(
+    (data) => data.text.length >= 3 || (data.url?.length ?? 0) >= 4 || Boolean(data.imageDataUrl),
+    { message: 'Please enter a message, a suspicious link, or upload a screenshot to check.' },
+  );
 
 const createFamilyCheckSchema = z.object({
   userLabel: z.string().trim().min(1).max(60).default('Family Member'),
@@ -54,7 +67,8 @@ app.get('/api/health', async (c) => {
     ok: true,
     service: 'pausefirst-fraud-shield',
     dbReady,
-    aiAvailable: Boolean(c.env.AI),
+    aiAvailable: Boolean(c.env.OPENAI_API_KEY || c.env.AI),
+    aiProvider: c.env.OPENAI_API_KEY ? 'openai/gpt-4o-mini' : c.env.AI ? 'workers-ai' : null,
     timestamp: new Date().toISOString(),
   });
 });
@@ -69,12 +83,21 @@ app.post('/api/analyze', async (c) => {
     );
   }
 
-  const { text, mode, url } = parsed.data;
+  const { text, mode, url, imageDataUrl } = parsed.data;
   const checkId = createShortId('chk');
   const analyzedAt = new Date().toISOString();
 
-  const draft = await runForensicAnalysis(text, mode, url);
-  const aiEnrichment = await enrichWithWorkersAi(c.env, text, draft);
+  const vision = imageDataUrl ? await inspectScreenshotWithOpenAi(c.env, imageDataUrl, text) : null;
+  const combinedText = [text, vision?.extractedText ?? '', ...(vision?.detectedUrls ?? [])]
+    .filter((part) => part.trim().length > 0)
+    .join('\n')
+    .trim();
+  const effectiveText = combinedText || `Check this ${mode} submission`;
+  const effectiveUrl = url || vision?.detectedUrls[0];
+
+  const draft = await runForensicAnalysis(effectiveText, mode, effectiveUrl);
+  const imageFindings = vision?.visualRedFlags ?? [];
+  const aiEnrichment = await enrichWithWorkersAi(c.env, effectiveText, draft, imageFindings);
 
   // Guardrail: never allow AI adjustment to downgrade a clear high-risk deterministic hook below 60
   const adjustedScore = aiEnrichment
@@ -92,6 +115,10 @@ app.post('/api/analyze', async (c) => {
         ? `PAUSE & VERIFY — ${draft.scamCategory}`
         : 'Low Scam Risk — Still Verify Independently';
 
+  const mergedWhy = Array.from(
+    new Set([...imageFindings, ...(aiEnrichment?.whyItIsATrap ?? draft.whyItIsATrap)]),
+  ).slice(0, 6);
+
   const result: AnalysisResult = {
     checkId,
     mode,
@@ -100,15 +127,17 @@ app.post('/api/analyze', async (c) => {
     riskLevel,
     headline,
     calmSummary: aiEnrichment?.calmSummary ?? draft.calmSummary,
-    whyItIsATrap: aiEnrichment?.whyItIsATrap ?? draft.whyItIsATrap,
+    whyItIsATrap: mergedWhy,
     realityCheck: draft.realityCheck,
     actionSteps: aiEnrichment?.actionSteps ?? draft.actionSteps,
     sayThisScripts: aiEnrichment?.sayThisScripts ?? draft.sayThisScripts,
     tactics: draft.tactics,
     urlInspections: draft.urlInspections,
     helplines: draft.helplines,
-    aiPowered: Boolean(aiEnrichment),
-    aiModel: aiEnrichment?.aiModel ?? null,
+    aiPowered: Boolean(aiEnrichment || vision),
+    aiModel: aiEnrichment?.aiModel ?? vision?.model ?? null,
+    extractedText: vision?.extractedText || null,
+    imageFindings,
     analyzedAt,
   };
 
@@ -126,7 +155,7 @@ app.post('/api/analyze', async (c) => {
         result.riskLevel,
         result.calmSummary,
         JSON.stringify(result.tactics.filter((t) => t.score > 0).map((t) => t.label)),
-        redactSensitiveText(text),
+        redactSensitiveText(effectiveText),
         result.aiPowered ? 1 : 0,
         analyzedAt,
       )

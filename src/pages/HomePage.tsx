@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Eye,
+  ImagePlus,
   Link2,
   MessageSquareWarning,
   Mic,
@@ -8,6 +10,7 @@ import {
   PhoneCall,
   Shield,
   Sparkles,
+  Trash2,
   Volume2,
   Wallet,
 } from 'lucide-react';
@@ -37,6 +40,9 @@ export function HomePage() {
   const [mode, setMode] = useState<AnalyzeMode>('call');
   const [text, setText] = useState('');
   const [urlInput, setUrlInput] = useState('');
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [imageName, setImageName] = useState<string | null>(null);
+  const [simpleMode, setSimpleMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -45,6 +51,7 @@ export function HomePage() {
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const reportRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function loadStats() {
     try {
@@ -64,13 +71,57 @@ export function HomePage() {
     };
   }, []);
 
-  async function runCheck(overrideText?: string, overrideMode?: AnalyzeMode, overrideUrl?: string) {
+  async function compressAndAttachImage(file: File) {
+    if (!file.type.startsWith('image/')) {
+      setError('Please select a PNG, JPG, or WebP screenshot.');
+      return;
+    }
+    setError(null);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawUrl) return;
+
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 1280;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setImageDataUrl(rawUrl);
+          setImageName(file.name);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.84);
+        setImageDataUrl(compressed);
+        setImageName(file.name || 'Pasted screenshot');
+      };
+      img.onerror = () => {
+        setError('Could not read that image. Try another PNG or JPG screenshot.');
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function runCheck(
+    overrideText?: string,
+    overrideMode?: AnalyzeMode,
+    overrideUrl?: string,
+    overrideImage?: string | null,
+  ) {
     const payloadText = (overrideText ?? text).trim();
     const payloadMode = overrideMode ?? mode;
     const payloadUrl = (overrideUrl ?? urlInput).trim();
+    const payloadImage = overrideImage === undefined ? imageDataUrl : overrideImage;
 
-    if (payloadText.length < 3 && payloadUrl.length < 4) {
-      setError('Please paste a message, type what the caller said, or enter a link to check.');
+    if (payloadText.length < 3 && payloadUrl.length < 4 && !payloadImage) {
+      setError('Please paste a message, type what the caller said, enter a link, or upload a screenshot.');
       return;
     }
 
@@ -82,9 +133,10 @@ export function HomePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          text: payloadText || `Check this link: ${payloadUrl}`,
+          text: payloadText,
           mode: payloadMode,
           url: payloadUrl || undefined,
+          imageDataUrl: payloadImage || undefined,
         }),
       });
       const data = (await res.json()) as AnalysisResult & { error?: string };
@@ -168,6 +220,18 @@ export function HomePage() {
           <div className="flex flex-wrap gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={() => setSimpleMode((prev) => !prev)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition ${
+                simpleMode
+                  ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                  : 'bg-white/15 text-white border border-white/30 hover:bg-white/25'
+              }`}
+            >
+              <Eye className="h-4 w-4" />
+              {simpleMode ? 'Parent Simple Mode: ON' : 'Parent Simple Mode'}
+            </button>
+            <button
+              type="button"
               onClick={speakCalmPanicGuide}
               className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-rose-700 shadow-sm hover:bg-rose-50 transition"
             >
@@ -234,9 +298,88 @@ export function HomePage() {
               rows={5}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder='Example: "This is CBI Cyber Cell. Your Aadhaar parcel has drugs. Stay on video call, tell nobody, and send Rs. 50,000 to RBI safe account in 20 minutes..."'
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (let i = 0; i < items.length; i += 1) {
+                  if (items[i].type.startsWith('image/')) {
+                    const file = items[i].getAsFile();
+                    if (file) void compressAndAttachImage(file);
+                    break;
+                  }
+                }
+              }}
+              placeholder='Example: "This is CBI Cyber Cell. Your Aadhaar parcel has drugs. Stay on video call, tell nobody, and send Rs. 50,000 to RBI safe account in 20 minutes..." (or paste a screenshot directly here!)'
+              className={`w-full rounded-xl border border-slate-300 bg-slate-50 p-4 leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none ${
+                simpleMode ? 'text-base' : 'text-sm'
+              }`}
             />
+
+            {/* Screenshot / Fake Warrant / UPI QR Uploader */}
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void compressAndAttachImage(file);
+                  e.target.value = '';
+                }}
+              />
+              {!imageDataUrl ? (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="rounded-lg bg-indigo-100 p-2 text-indigo-700">
+                      <ImagePlus className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-800">
+                        Upload Screenshot, Fake CBI Warrant, or UPI QR (AI Vision)
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Optional — snap or paste a WhatsApp chat, SMS, or payment screen to scan automatically.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="shrink-0 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition"
+                  >
+                    Choose Screenshot
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={imageDataUrl}
+                      alt="Uploaded scam screenshot preview"
+                      className="h-14 w-14 rounded-lg object-cover border border-slate-300 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-slate-900">{imageName ?? 'Screenshot attached'}</p>
+                      <p className="text-[11px] text-emerald-700 font-semibold">
+                        Ready for OpenAI Vision OCR & scam detection
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageDataUrl(null);
+                      setImageName(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
 
             <div>
               <label htmlFor="url-input" className="block text-xs font-semibold text-slate-600">
@@ -273,6 +416,8 @@ export function HomePage() {
                 onClick={() => {
                   setText('');
                   setUrlInput('');
+                  setImageDataUrl(null);
+                  setImageName(null);
                   setResult(null);
                   setError(null);
                 }}
@@ -300,7 +445,9 @@ export function HomePage() {
                     setMode(scenario.mode);
                     setText(scenario.text);
                     setUrlInput(scenario.url ?? '');
-                    void runCheck(scenario.text, scenario.mode, scenario.url ?? '');
+                    setImageDataUrl(null);
+                    setImageName(null);
+                    void runCheck(scenario.text, scenario.mode, scenario.url ?? '', null);
                   }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left hover:border-indigo-300 hover:bg-indigo-50/60 transition"
                 >
@@ -347,7 +494,13 @@ export function HomePage() {
 
       {/* Analysis Result */}
       <div ref={reportRef}>
-        {result && <AnalysisReport result={result} onFamilyCreated={() => void loadStats()} />}
+        {result && (
+          <AnalysisReport
+            result={result}
+            simpleMode={simpleMode}
+            onFamilyCreated={() => void loadStats()}
+          />
+        )}
       </div>
     </div>
   );

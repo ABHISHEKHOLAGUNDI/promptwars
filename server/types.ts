@@ -11,6 +11,7 @@ export interface Env {
   ENVIRONMENT?: string;
   APP_NAME?: string;
   GEMINI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
 }
 
 export interface TacticScore {
@@ -54,6 +55,8 @@ export interface AnalysisResult {
   helplines: HelplineItem[];
   aiPowered: boolean;
   aiModel: string | null;
+  extractedText?: string | null;
+  imageFindings?: string[];
   analyzedAt: string;
 }
 

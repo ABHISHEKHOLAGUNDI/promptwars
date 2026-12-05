@@ -42,6 +42,8 @@ export interface AnalysisResult {
   helplines: HelplineItem[];
   aiPowered: boolean;
   aiModel: string | null;
+  extractedText?: string | null;
+  imageFindings?: string[];
   analyzedAt: string;
 }
 
