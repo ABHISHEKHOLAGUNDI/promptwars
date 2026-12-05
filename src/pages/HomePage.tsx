@@ -1,27 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AudioLines,
   Check,
   Eye,
   Hand,
   ImagePlus,
   Link2,
-  MessageSquareWarning,
   Mic,
   MicOff,
-  PhoneCall,
+  Radio,
   Shield,
   ShieldAlert,
   Sparkles,
   Trash2,
   Volume2,
-  Wallet,
 } from 'lucide-react';
 import { AnalysisReport } from '../components/AnalysisReport';
 import { LiveCallSimulator } from '../components/LiveCallSimulator';
 import { SCAM_SCENARIOS } from '../data/scenarios';
-import type { AnalysisResult, AnalyzeMode, StatsResponse } from '../types';
+import type { AnalysisResult, AnalyzeMode } from '../types';
 
 interface SpeechRecognitionInstance {
   continuous: boolean;
@@ -34,12 +31,7 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
-const MODE_TABS: { id: AnalyzeMode; label: string; hint: string; icon: typeof PhoneCall }[] = [
-  { id: 'call', label: 'Live Call / Voice', hint: 'Speak, upload a voice note, or paste what the caller says', icon: PhoneCall },
-  { id: 'message', label: 'SMS / WhatsApp', hint: 'Paste any scary, urgent, or suspicious message', icon: MessageSquareWarning },
-  { id: 'link', label: 'Link / Website', hint: 'Check fake KYC, parcel, or bank URLs', icon: Link2 },
-  { id: 'upi', label: 'UPI / Job / Parcel', hint: 'Check fees, QR traps, or urgent money pleas', icon: Wallet },
-];
+type WorkspaceTab = 'check' | 'panic_triage' | 'link_upi';
 
 const PANIC_ROLES: { id: string; label: string; mode: AnalyzeMode; prompt: string }[] = [
   { id: 'police', label: 'Police / CBI / Customs / Court', mode: 'call', prompt: 'Caller claims to be Police, CBI, Cyber Crime, or Customs officer.' },
@@ -66,16 +58,17 @@ const LIVE_RADAR_RULES: { id: string; label: string; regex: RegExp }[] = [
   { id: 'emotional', label: 'Relative Emergency', regex: /\b(accident|hospital|new number|phone.*broken|don't tell mom)\b/i },
 ];
 
+const QUICK_SCENARIO_IDS = ['digital-arrest', 'voice-clone', 'bank-kyc', 'safe-bank'];
+
 export function HomePage() {
-  const [entryView, setEntryView] = useState<'analyzer' | 'triage'>('analyzer');
-  const [mode, setMode] = useState<AnalyzeMode>('call');
+  const [tab, setTab] = useState<WorkspaceTab>('check');
   const [text, setText] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [imageName, setImageName] = useState<string | null>(null);
   const [simpleMode, setSimpleMode] = useState(false);
+  const [showSimulator, setShowSimulator] = useState(false);
 
-  // 2-Tap Guided Panic Triage state
   const [selectedRole, setSelectedRole] = useState<string | null>(null);
   const [selectedDemands, setSelectedDemands] = useState<string[]>([]);
 
@@ -83,7 +76,6 @@ export function HomePage() {
   const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [stats, setStats] = useState<StatsResponse | null>(null);
   const [listening, setListening] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -97,19 +89,7 @@ export function HomePage() {
     return LIVE_RADAR_RULES.filter((rule) => rule.regex.test(combined));
   }, [text, urlInput]);
 
-  async function loadStats() {
-    try {
-      const res = await fetch('/api/stats');
-      if (!res.ok) return;
-      const data = (await res.json()) as StatsResponse;
-      setStats(data);
-    } catch {
-      // Non-fatal
-    }
-  }
-
   useEffect(() => {
-    void loadStats();
     return () => {
       recognitionRef.current?.stop();
     };
@@ -141,8 +121,7 @@ export function HomePage() {
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const compressed = canvas.toDataURL('image/jpeg', 0.84);
-        setImageDataUrl(compressed);
+        setImageDataUrl(canvas.toDataURL('image/jpeg', 0.85));
         setImageName(file.name || 'Pasted screenshot');
       };
       img.onerror = () => {
@@ -164,7 +143,7 @@ export function HomePage() {
       if (!res.ok || !data.text) {
         throw new Error(data.error ?? 'Could not transcribe audio clip.');
       }
-      setMode('call');
+      setTab('check');
       setText(data.text);
       await runCheck(data.text, 'call', urlInput, imageDataUrl);
     } catch (err) {
@@ -181,12 +160,13 @@ export function HomePage() {
     overrideImage?: string | null,
   ) {
     const payloadText = (overrideText ?? text).trim();
-    const payloadMode = overrideMode ?? mode;
     const payloadUrl = (overrideUrl ?? urlInput).trim();
     const payloadImage = overrideImage === undefined ? imageDataUrl : overrideImage;
+    const payloadMode: AnalyzeMode =
+      overrideMode ?? (tab === 'link_upi' ? (payloadUrl ? 'link' : 'upi') : 'call');
 
     if (payloadText.length < 3 && payloadUrl.length < 4 && !payloadImage) {
-      setError('Please paste a message, type what the caller said, enter a link, or upload a screenshot.');
+      setError('Paste a message, type what the caller said, enter a link, or attach a screenshot.');
       return;
     }
 
@@ -209,10 +189,9 @@ export function HomePage() {
         throw new Error(data.error ?? 'Analysis failed.');
       }
       setResult(data);
-      void loadStats();
       window.setTimeout(() => {
         reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 120);
+      }, 100);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to analyze right now.');
     } finally {
@@ -228,10 +207,7 @@ export function HomePage() {
       return;
     }
     const triageText = [role?.prompt ?? '', ...demands.map((d) => d.phrase)].filter(Boolean).join(' ');
-    const triageMode = role?.mode ?? 'call';
-    setMode(triageMode);
-    setText(triageText);
-    void runCheck(triageText, triageMode, '', null);
+    void runCheck(triageText, role?.mode ?? 'call', '', null);
   }
 
   function toggleDemand(id: string) {
@@ -252,7 +228,7 @@ export function HomePage() {
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setError('Live microphone transcription requires Chrome or Edge. You can still type, paste, or upload an audio clip.');
+      setError('Live speakerphone mic works in Chrome or Edge. You can also upload a voice note or paste text.');
       return;
     }
 
@@ -279,209 +255,226 @@ export function HomePage() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const msg = new SpeechSynthesisUtterance(
-      'Take a slow breath. You are safe. Real police, CBI, and banks never keep you on a video call or ask for money for verification. Hang up now and check your message here.',
+      'Take a slow breath. You are safe. Real police, CBI, and banks never keep you on a video call or ask for money to prove your innocence. Hang up right now and verify here.',
     );
     msg.rate = 0.92;
     window.speechSynthesis.speak(msg);
   }
 
+  const quickScenarios = SCAM_SCENARIOS.filter((s) => QUICK_SCENARIO_IDS.includes(s.id));
+
   return (
-    <div className="space-y-8">
-      {/* Calm Panic Banner */}
-      <div className="rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-600 via-rose-600 to-amber-600 p-5 text-white shadow-md">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/20 px-3 py-1 text-xs font-bold uppercase tracking-wider">
+    <div className="space-y-6">
+      {/* Calm High-Trust Hero */}
+      <section className="rounded-3xl bg-slate-900 px-6 py-6 text-white shadow-sm sm:px-8 sm:py-7">
+        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-2 max-w-xl">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-300">
               <Shield className="h-3.5 w-3.5" />
-              Real-Time Hook-Stage Scam Interrupter
+              Stop Scams Before Any Money or OTP Is Lost
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Scared or rushed by a call or message? PauseFirst.
+              Someone pressuring you right now? Pause first.
             </h1>
-            <p className="text-sm text-rose-50 sm:text-base">
-              Spot Digital Arrests, fake KYC links, courier threats, job fees, or AI voice-cloned relatives in seconds — before any money or OTP is lost.
+            <p className="text-sm leading-relaxed text-slate-300">
+              Real Police, CBI, and Banks never hold video trials, forbid you from telling family, or ask for &ldquo;safe account&rdquo; transfers. Check any call, message, screenshot, or link in 5 seconds.
             </p>
           </div>
+
           <div className="flex flex-wrap gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setSimpleMode((prev) => !prev)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition ${
-                simpleMode
-                  ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                  : 'bg-white/15 text-white border border-white/30 hover:bg-white/25'
-              }`}
+              onClick={speakCalmPanicGuide}
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-slate-900 shadow-sm hover:bg-slate-100 transition"
             >
-              <Eye className="h-4 w-4" />
-              {simpleMode ? 'Parent Simple Mode: ON' : 'Parent Simple Mode'}
+              <Volume2 className="h-4 w-4 text-rose-600" />
+              Hear Calm Guide
             </button>
             <button
               type="button"
-              onClick={speakCalmPanicGuide}
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-rose-700 shadow-sm hover:bg-rose-50 transition"
+              onClick={() => setSimpleMode((prev) => !prev)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+                simpleMode
+                  ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                  : 'bg-white/10 text-white hover:bg-white/20'
+              }`}
             >
-              <Volume2 className="h-4 w-4" />
-              Hear Calm Guide
+              <Eye className="h-4 w-4" />
+              {simpleMode ? 'Simple Mode: ON' : 'Parent Simple Mode'}
             </button>
-            <a
-              href="tel:1930"
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900/90 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-900 transition"
+            <button
+              type="button"
+              onClick={() => setShowSimulator((s) => !s)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+                showSimulator
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
+              }`}
             >
-              <PhoneCall className="h-4 w-4" />
-              Helpline 1930
-            </a>
+              <Radio className="h-4 w-4" />
+              {showSimulator ? 'Hide Live Demo' : 'Live Call Demo'}
+            </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Main Analyzer Workspace */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
-          {/* Primary Entry Switch: Full Check vs 2-Tap Zero-Typing Panic Triage */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setEntryView('analyzer')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
-                  entryView === 'analyzer'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Check Call / Text / Screenshot / Link
-              </button>
-              <button
-                type="button"
-                onClick={() => setEntryView('triage')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
-                  entryView === 'triage'
-                    ? 'bg-rose-600 text-white shadow-sm'
-                    : 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
-                }`}
-              >
-                <Hand className="h-3.5 w-3.5" />
-                Can&apos;t Type? 2-Tap Panic Check
-              </button>
-            </div>
-            <span className="text-[11px] font-semibold text-slate-500">
-              English • No login required
-            </span>
-          </div>
+      {/* Collapsible Live Call Interruption Simulator (Only visible when opened) */}
+      {showSimulator && (
+        <LiveCallSimulator
+          onSimulationComplete={(transcript, simMode) => {
+            setTab('check');
+            setText(transcript);
+            setUrlInput('');
+            setImageDataUrl(null);
+            void runCheck(transcript, simMode, '', null);
+          }}
+        />
+      )}
 
-          {entryView === 'triage' ? (
-            <div className="space-y-5">
-              <div>
-                <p className="text-sm font-extrabold text-slate-900">
-                  1. Who does the caller or sender claim to be?
-                </p>
-                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
-                  {PANIC_ROLES.map((role) => {
-                    const active = selectedRole === role.id;
-                    return (
-                      <button
-                        key={role.id}
-                        type="button"
-                        onClick={() => setSelectedRole(active ? null : role.id)}
-                        className={`flex items-center justify-between rounded-xl border p-3.5 text-left text-xs font-bold transition ${
-                          active
-                            ? 'border-indigo-600 bg-indigo-50 text-indigo-950 shadow-sm'
-                            : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>{role.label}</span>
-                        {active && <Check className="h-4 w-4 text-indigo-600 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+      {/* Single Focused Workspace Card */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7 space-y-5">
+        {/* 3 Clean Primary Tabs */}
+        <div className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-slate-100 p-1.5">
+          <button
+            type="button"
+            onClick={() => setTab('check')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === 'check' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+            Call / Message / Screenshot
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('panic_triage')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === 'panic_triage' ? 'bg-rose-600 text-white shadow-sm' : 'text-rose-700 hover:bg-rose-50'
+            }`}
+          >
+            <Hand className="h-3.5 w-3.5" />
+            Can&apos;t Type? 2-Tap Panic Check
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('link_upi')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === 'link_upi' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+            Check Link / UPI / Job
+          </button>
+        </div>
 
-              <div>
-                <p className="text-sm font-extrabold text-slate-900">
-                  2. What are they pressuring you to do? (Tap all that apply)
-                </p>
-                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
-                  {PANIC_DEMANDS.map((demand) => {
-                    const active = selectedDemands.includes(demand.id);
-                    return (
-                      <button
-                        key={demand.id}
-                        type="button"
-                        onClick={() => toggleDemand(demand.id)}
-                        className={`flex items-center justify-between rounded-xl border p-3.5 text-left text-xs font-bold transition ${
-                          active
-                            ? 'border-rose-600 bg-rose-50 text-rose-950 shadow-sm'
-                            : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span>{demand.label}</span>
-                        {active && <Check className="h-4 w-4 text-rose-600 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {error && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
-                  {error}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={runGuidedTriage}
-                  disabled={loading}
-                  className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-6 py-3.5 text-sm font-extrabold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60 transition"
-                >
-                  <ShieldAlert className="h-4 w-4" />
-                  {loading ? 'Checking Instant Verdict...' : 'Get Instant Panic Verdict'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedRole(null);
-                    setSelectedDemands([]);
-                    setError(null);
-                  }}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Reset Taps
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {MODE_TABS.map((tab) => {
-                  const Icon = tab.icon;
-                  const selected = mode === tab.id;
+        {tab === 'panic_triage' ? (
+          <div className="space-y-5">
+            <div>
+              <p className="text-sm font-extrabold text-slate-900">1. Who do they claim to be?</p>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                {PANIC_ROLES.map((role) => {
+                  const active = selectedRole === role.id;
                   return (
                     <button
-                      key={tab.id}
+                      key={role.id}
                       type="button"
-                      onClick={() => setMode(tab.id)}
-                      className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition ${
-                        selected
-                          ? 'border-indigo-600 bg-indigo-50 text-indigo-950 shadow-sm'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      onClick={() => setSelectedRole(active ? null : role.id)}
+                      className={`flex items-center justify-between rounded-xl border p-3.5 text-left text-xs font-bold transition ${
+                        active
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
                       }`}
                     >
-                      <Icon className={`h-4 w-4 ${selected ? 'text-indigo-600' : 'text-slate-500'}`} />
-                      <span className="text-xs font-bold">{tab.label}</span>
+                      <span>{role.label}</span>
+                      {active && <Check className="h-4 w-4 text-emerald-400 shrink-0" />}
                     </button>
                   );
                 })}
               </div>
+            </div>
 
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="scam-input" className="text-sm font-bold text-slate-900">
-                    {MODE_TABS.find((t) => t.id === mode)?.hint}
-                  </label>
+            <div>
+              <p className="text-sm font-extrabold text-slate-900">
+                2. What are they forcing you to do?
+              </p>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                {PANIC_DEMANDS.map((demand) => {
+                  const active = selectedDemands.includes(demand.id);
+                  return (
+                    <button
+                      key={demand.id}
+                      type="button"
+                      onClick={() => toggleDemand(demand.id)}
+                      className={`flex items-center justify-between rounded-xl border p-3.5 text-left text-xs font-bold transition ${
+                        active
+                          ? 'border-rose-600 bg-rose-50 text-rose-950'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{demand.label}</span>
+                      {active && <Check className="h-4 w-4 text-rose-600 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+                {error}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={runGuidedTriage}
+                disabled={loading}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-6 py-3.5 text-sm font-extrabold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60 transition"
+              >
+                <ShieldAlert className="h-4 w-4" />
+                {loading ? 'Checking Verdict...' : 'Get Instant Verdict'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRole(null);
+                  setSelectedDemands([]);
+                  setError(null);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {tab === 'link_upi' && (
+              <div>
+                <label htmlFor="url-input" className="block text-sm font-bold text-slate-900">
+                  Paste suspicious website, KYC link, or `.apk` URL
+                </label>
+                <input
+                  id="url-input"
+                  type="text"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="https://sbi-kyc-update-verify.xyz"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none"
+                />
+              </div>
+            )}
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="scam-input" className="text-sm font-bold text-slate-900">
+                  {tab === 'link_upi'
+                    ? 'Add context (UPI request, job fee, parcel message — optional if link entered)'
+                    : 'Paste message, type what the caller said, or attach audio / screenshot'}
+                </label>
+
+                {tab === 'check' && (
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       ref={audioInputRef}
@@ -494,15 +487,17 @@ export function HomePage() {
                         e.target.value = '';
                       }}
                     />
-                    <button
-                      type="button"
-                      onClick={() => audioInputRef.current?.click()}
-                      disabled={transcribing}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                    >
-                      <AudioLines className="h-3.5 w-3.5 text-indigo-600" />
-                      {transcribing ? 'Transcribing Audio...' : 'Upload Voice Note / Call'}
-                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void compressAndAttachImage(file);
+                        e.target.value = '';
+                      }}
+                    />
                     <button
                       type="button"
                       onClick={toggleMicrophone}
@@ -513,149 +508,122 @@ export function HomePage() {
                       }`}
                     >
                       {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-indigo-600" />}
-                      {listening ? 'Stop Live Mic' : 'Listen to Speakerphone'}
+                      {listening ? 'Stop Mic' : 'Speakerphone Mic'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioInputRef.current?.click()}
+                      disabled={transcribing}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                    >
+                      <AudioLines className="h-3.5 w-3.5 text-indigo-600" />
+                      {transcribing ? 'Transcribing...' : 'Voice Note'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 text-indigo-600" />
+                      Screenshot / QR
                     </button>
                   </div>
-                </div>
-
-                <textarea
-                  id="scam-input"
-                  rows={5}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  onPaste={(e) => {
-                    const items = e.clipboardData?.items;
-                    if (!items) return;
-                    for (let i = 0; i < items.length; i += 1) {
-                      if (items[i].type.startsWith('image/')) {
-                        const file = items[i].getAsFile();
-                        if (file) void compressAndAttachImage(file);
-                        break;
-                      }
-                    }
-                  }}
-                  placeholder='Example: "This is CBI Cyber Cell. Your Aadhaar parcel has drugs. Stay on video call, tell nobody, and send Rs. 50,000 to RBI safe account in 20 minutes..." (or paste a screenshot directly here!)'
-                  className={`w-full rounded-xl border border-slate-300 bg-slate-50 p-4 leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none ${
-                    simpleMode ? 'text-base' : 'text-sm'
-                  }`}
-                />
-
-                {/* Instant Real-Time Client-Side Hook Radar */}
-                {liveRadarHits.length > 0 && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50/90 px-3.5 py-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-800">
-                        <ShieldAlert className="h-3.5 w-3.5" />
-                        Live Hook Radar Triggered:
-                      </span>
-                      {liveRadarHits.map((hit) => (
-                        <span
-                          key={hit.id}
-                          className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-bold text-white"
-                        >
-                          {hit.label}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
                 )}
+              </div>
 
-                {/* Screenshot / Fake Warrant / UPI QR Uploader */}
-                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
+              <textarea
+                id="scam-input"
+                rows={4}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => {
+                  const items = e.clipboardData?.items;
+                  if (!items) return;
+                  for (let i = 0; i < items.length; i += 1) {
+                    if (items[i].type.startsWith('image/')) {
+                      const file = items[i].getAsFile();
                       if (file) void compressAndAttachImage(file);
-                      e.target.value = '';
-                    }}
-                  />
-                  {!imageDataUrl ? (
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="rounded-lg bg-indigo-100 p-2 text-indigo-700">
-                          <ImagePlus className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-slate-800">
-                            Upload Screenshot, Fake CBI Warrant, or UPI QR (AI Vision)
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Optional — snap or paste a WhatsApp chat, SMS, or payment screen to scan automatically.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="shrink-0 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition"
-                      >
-                        Choose Screenshot
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={imageDataUrl}
-                          alt="Uploaded scam screenshot preview"
-                          className="h-14 w-14 rounded-lg object-cover border border-slate-300 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-bold text-slate-900">{imageName ?? 'Screenshot attached'}</p>
-                          <p className="text-[11px] text-emerald-700 font-semibold">
-                            Ready for OpenAI Vision OCR &amp; scam detection
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImageDataUrl(null);
-                          setImageName(null);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Remove
-                      </button>
-                    </div>
-                  )}
-                </div>
+                      break;
+                    }
+                  }
+                }}
+                placeholder={
+                  tab === 'link_upi'
+                    ? 'Example: "Join Telegram task group, pay Rs. 1,000 refundable registration fee via UPI or install salary.apk..."'
+                    : 'Example: "This is CBI Cyber Cell. Your Aadhaar parcel has drugs. Stay on video call, tell nobody, send Rs. 50,000..." (or paste a screenshot here with Ctrl+V / Cmd+V)'
+                }
+                className={`mt-2 w-full rounded-2xl border border-slate-300 bg-slate-50 p-4 leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none ${
+                  simpleMode ? 'text-base' : 'text-sm'
+                }`}
+              />
+            </div>
 
-                <div>
-                  <label htmlFor="url-input" className="block text-xs font-semibold text-slate-600">
-                    Suspicious Website / Link (optional — checked with live Cloudflare DNS forensics)
-                  </label>
-                  <input
-                    id="url-input"
-                    type="text"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    placeholder="e.g., https://sbi-kyc-update-verify.xyz"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:bg-white focus:outline-none"
+            {/* Attached Screenshot Preview */}
+            {imageDataUrl && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={imageDataUrl}
+                    alt="Uploaded screenshot preview"
+                    className="h-12 w-12 rounded-lg object-cover border border-slate-300 shrink-0"
                   />
-                </div>
-
-                {error && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
-                    {error}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-slate-900">{imageName ?? 'Screenshot attached'}</p>
+                    <p className="text-[11px] font-semibold text-emerald-700">
+                      Ready for Vision OCR &amp; fake-notice inspection
+                    </p>
                   </div>
-                )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageDataUrl(null);
+                    setImageName(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
+                </button>
+              </div>
+            )}
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void runCheck()}
-                    disabled={loading || transcribing}
-                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 transition"
+            {/* Real-Time Client-Side Hook Radar */}
+            {liveRadarHits.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5">
+                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-800">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Pressure Hook Detected:
+                </span>
+                {liveRadarHits.map((hit) => (
+                  <span
+                    key={hit.id}
+                    className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-bold text-white"
                   >
-                    <Sparkles className="h-4 w-4" />
-                    {loading ? 'Analyzing Hook & Domain...' : 'Check Scam Risk Now'}
-                  </button>
+                    {hit.label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {error && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
+                {error}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void runCheck()}
+                  disabled={loading || transcribing}
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60 transition"
+                >
+                  <Sparkles className="h-4 w-4 text-emerald-400" />
+                  {loading ? 'Analyzing Hook & Domain...' : 'Check Now — Am I Safe?'}
+                </button>
+                {(text || urlInput || imageDataUrl || result) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -666,99 +634,48 @@ export function HomePage() {
                       setResult(null);
                       setError(null);
                     }}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                   >
                     Clear
                   </button>
-                </div>
+                )}
               </div>
-            </>
-          )}
-        </div>
+            </div>
 
-        {/* Right Column: Live Call Interruption Simulator + 1-Click Scam Scenarios + Stats */}
-        <div className="space-y-5">
-          <LiveCallSimulator
-            onSimulationComplete={(transcript, simMode) => {
-              setEntryView('analyzer');
-              setMode(simMode);
-              setText(transcript);
-              setUrlInput('');
-              setImageDataUrl(null);
-              void runCheck(transcript, simMode, '', null);
-            }}
-          />
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-extrabold text-slate-900">Test Real Scam Vectors (1-Click)</h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Covers all major Approach &amp; Hook traps plus a safe genuine bank alert.
-            </p>
-            <div className="mt-3 space-y-2">
-              {SCAM_SCENARIOS.map((scenario) => (
+            {/* Clean 1-Line Try Examples */}
+            <div className="border-t border-slate-100 pt-3.5 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Try example:
+              </span>
+              {quickScenarios.map((scenario) => (
                 <button
                   key={scenario.id}
                   type="button"
                   onClick={() => {
-                    setEntryView('analyzer');
-                    setMode(scenario.mode);
+                    setTab(scenario.url ? 'link_upi' : 'check');
                     setText(scenario.text);
                     setUrlInput(scenario.url ?? '');
                     setImageDataUrl(null);
                     setImageName(null);
                     void runCheck(scenario.text, scenario.mode, scenario.url ?? '', null);
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left hover:border-indigo-300 hover:bg-indigo-50/60 transition"
+                  className={`rounded-full px-3 py-1 text-xs font-semibold border transition ${
+                    scenario.id === 'safe-bank'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">{scenario.title}</span>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        scenario.id === 'safe-bank'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {scenario.badge}
-                    </span>
-                  </div>
+                  {scenario.title}
                 </button>
               ))}
             </div>
-
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <Activity className="h-3.5 w-3.5 text-indigo-600" />
-                Live Protection Counter (Cloudflare D1)
-              </div>
-              <div className="mt-2 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg bg-white p-2 border border-slate-200">
-                  <div className="text-base font-extrabold text-slate-900">{stats?.totalChecks ?? 0}</div>
-                  <div className="text-[10px] font-medium text-slate-500">Checks</div>
-                </div>
-                <div className="rounded-lg bg-white p-2 border border-slate-200">
-                  <div className="text-base font-extrabold text-rose-600">{stats?.highRiskStopped ?? 0}</div>
-                  <div className="text-[10px] font-medium text-slate-500">Stopped</div>
-                </div>
-                <div className="rounded-lg bg-white p-2 border border-slate-200">
-                  <div className="text-base font-extrabold text-amber-600">{stats?.suspiciousFlagged ?? 0}</div>
-                  <div className="text-[10px] font-medium text-slate-500">Flagged</div>
-                </div>
-              </div>
-            </div>
           </div>
-        </div>
-      </div>
+        )}
+      </section>
 
       {/* Analysis Result */}
       <div ref={reportRef}>
-        {result && (
-          <AnalysisReport
-            result={result}
-            simpleMode={simpleMode}
-            onFamilyCreated={() => void loadStats()}
-          />
-        )}
+        {result && <AnalysisReport result={result} simpleMode={simpleMode} />}
       </div>
     </div>
   );

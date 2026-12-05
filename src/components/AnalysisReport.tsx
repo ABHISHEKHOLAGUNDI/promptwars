@@ -4,6 +4,8 @@ import {
   BadgeCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   FileText,
@@ -28,6 +30,7 @@ interface Props {
 export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: Props) {
   const [copiedScriptIdx, setCopiedScriptIdx] = useState<number | null>(null);
   const [copiedComplaint, setCopiedComplaint] = useState(false);
+  const [showForensics, setShowForensics] = useState(false);
   const [speaking, setSpeaking] = useState(false);
 
   // Family co-pilot check-in state
@@ -231,8 +234,12 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                   Risk Score: {result.riskScore}/100
                 </span>
                 {result.aiPowered && (
-                  <span className="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-semibold text-indigo-800">
-                    {result.aiModel?.startsWith('openai/') ? 'OpenAI Verified (gpt-4o-mini)' : 'Workers AI Verified'}
+                  <span className="inline-flex items-center rounded-full bg-slate-900/10 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                    {result.aiModel?.includes('gpt-4.1')
+                      ? 'GPT-4.1 Fraud Shield'
+                      : result.aiModel?.startsWith('openai/')
+                        ? 'OpenAI Fraud Shield'
+                        : 'Edge AI Verified'}
                   </span>
                 )}
               </div>
@@ -373,122 +380,138 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       )}
 
-      {/* Psychological Hook Breakdown & Screenshot OCR (Hidden in Parent Simple Mode) */}
-      {!simpleMode && (result.extractedText || (result.imageFindings && result.imageFindings.length > 0)) && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-6 shadow-sm">
-          <h3 className="text-lg font-bold text-slate-900">Screenshot OCR & Visual Scam Inspection</h3>
-          {result.imageFindings && result.imageFindings.length > 0 && (
-            <ul className="mt-3 space-y-1.5">
-              {result.imageFindings.map((finding, idx) => (
-                <li key={idx} className="text-sm font-semibold text-rose-800">
-                  • {finding}
-                </li>
-              ))}
-            </ul>
-          )}
-          {result.extractedText && (
-            <div className="mt-3 rounded-xl border border-indigo-100 bg-white p-3.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Text Read From Screenshot
-              </p>
-              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
-                {result.extractedText}
+      {/* Collapsible Detailed Forensics (Hidden in Parent Simple Mode) */}
+      {!simpleMode && (
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowForensics((prev) => !prev)}
+            className="flex w-full items-center justify-between px-6 py-4 text-left hover:bg-slate-50 transition"
+          >
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Detailed Forensic Evidence ({activeTactics.length} of 5 hook triggers
+                {result.urlInspections.length > 0 ? ` • ${result.urlInspections.length} link checked` : ''})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Psychological hook scores, live DNS inspection, and screenshot OCR details.
               </p>
             </div>
-          )}
-        </div>
-      )}
+            {showForensics ? (
+              <ChevronUp className="h-5 w-5 text-slate-500 shrink-0" />
+            ) : (
+              <ChevronDown className="h-5 w-5 text-slate-500 shrink-0" />
+            )}
+          </button>
 
-      {!simpleMode && (
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-slate-900">Psychological "Hook" Breakdown</h3>
-            <p className="text-sm text-slate-600">
-              Scammers manipulate 5 specific pressure triggers before asking for money or OTPs.
-            </p>
-          </div>
-          <span className="text-xs font-semibold text-slate-500">
-            {activeTactics.length} of 5 hook triggers active
-          </span>
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {result.tactics.map((tactic) => {
-            const active = tactic.score > 0;
-            return (
-              <div
-                key={tactic.id}
-                className={`rounded-xl border p-3.5 ${
-                  active ? 'border-rose-200 bg-rose-50/70' : 'border-slate-200 bg-slate-50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900">{tactic.label}</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                      active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {tactic.score}%
-                  </span>
+          {showForensics && (
+            <div className="space-y-6 border-t border-slate-200 p-6">
+              {(result.extractedText || (result.imageFindings && result.imageFindings.length > 0)) && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
+                  <h4 className="text-sm font-bold text-slate-900">Screenshot OCR &amp; Visual Scam Inspection</h4>
+                  {result.imageFindings && result.imageFindings.length > 0 && (
+                    <ul className="mt-2 space-y-1">
+                      {result.imageFindings.map((finding, idx) => (
+                        <li key={idx} className="text-xs font-semibold text-rose-800">
+                          • {finding}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {result.extractedText && (
+                    <div className="mt-3 rounded-lg border border-indigo-100 bg-white p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Text Read From Screenshot
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                        {result.extractedText}
+                      </p>
+                    </div>
+                  )}
                 </div>
-                <p className="mt-1.5 text-xs text-slate-600">{tactic.description}</p>
-                {tactic.matches.length > 0 && (
-                  <p className="mt-2 text-xs font-semibold text-rose-800 break-words">
-                    {tactic.matches[0]}
-                  </p>
-                )}
+              )}
+
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">5 Psychological &ldquo;Hook&rdquo; Triggers</h4>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {result.tactics.map((tactic) => {
+                    const active = tactic.score > 0;
+                    return (
+                      <div
+                        key={tactic.id}
+                        className={`rounded-xl border p-3.5 ${
+                          active ? 'border-rose-200 bg-rose-50/70' : 'border-slate-200 bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900">{tactic.label}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                              active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {tactic.score}%
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs text-slate-600">{tactic.description}</p>
+                        {tactic.matches.length > 0 && (
+                          <p className="mt-2 text-xs font-semibold text-rose-800 break-words">
+                            {tactic.matches[0]}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            );
-          })}
-        </div>
-      </div>
-      )}
 
-      {/* URL & Live DNS Inspection */}
-      {!simpleMode && result.urlInspections.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2">
-            <Globe className="h-5 w-5 text-indigo-600" />
-            <h3 className="text-lg font-bold text-slate-900">Link & Live Cloudflare DNS Forensics</h3>
-          </div>
-          <div className="mt-4 space-y-3">
-            {result.urlInspections.map((u, idx) => (
-              <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <code className="text-sm font-bold text-slate-900 break-all">{u.hostname}</code>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                      u.isOfficialAllowlisted
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : u.riskFlags.length > 0
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {u.isOfficialAllowlisted
-                      ? 'Official Allowlisted Domain'
-                      : u.riskFlags.length > 0
-                        ? 'Suspicious Lookalike / Phishing Flags'
-                        : 'Unverified External Domain'}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  DNS Status: <span className="font-semibold text-slate-700">{u.dnsStatus}</span>
-                  {u.dnsRecords.length > 0 ? ` (${u.dnsRecords.join(', ')})` : ''}
-                </p>
-                {u.riskFlags.length > 0 && (
-                  <ul className="mt-2 space-y-1">
-                    {u.riskFlags.map((flag, fIdx) => (
-                      <li key={fIdx} className="text-xs font-semibold text-rose-700">
-                        • {flag}
-                      </li>
+              {result.urlInspections.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-4 w-4 text-indigo-600" />
+                    <h4 className="text-sm font-bold text-slate-900">Link &amp; Live DNS Forensics</h4>
+                  </div>
+                  <div className="mt-3 space-y-3">
+                    {result.urlInspections.map((u, idx) => (
+                      <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <code className="text-sm font-bold text-slate-900 break-all">{u.hostname}</code>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                              u.isOfficialAllowlisted
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : u.riskFlags.length > 0
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {u.isOfficialAllowlisted
+                              ? 'Official Allowlisted Domain'
+                              : u.riskFlags.length > 0
+                                ? 'Suspicious Lookalike / Phishing Flags'
+                                : 'Unverified External Domain'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          DNS Status: <span className="font-semibold text-slate-700">{u.dnsStatus}</span>
+                          {u.dnsRecords.length > 0 ? ` (${u.dnsRecords.join(', ')})` : ''}
+                        </p>
+                        {u.riskFlags.length > 0 && (
+                          <ul className="mt-2 space-y-1">
+                            {u.riskFlags.map((flag, fIdx) => (
+                              <li key={fIdx} className="text-xs font-semibold text-rose-700">
+                                • {flag}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

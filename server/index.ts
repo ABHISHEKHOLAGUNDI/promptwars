@@ -68,7 +68,7 @@ app.get('/api/health', async (c) => {
     service: 'pausefirst-fraud-shield',
     dbReady,
     aiAvailable: Boolean(c.env.OPENAI_API_KEY || c.env.AI),
-    aiProvider: c.env.OPENAI_API_KEY ? 'openai/gpt-4o-mini' : c.env.AI ? 'workers-ai' : null,
+    aiProvider: c.env.OPENAI_API_KEY ? 'openai/gpt-4.1' : c.env.AI ? 'workers-ai' : null,
     timestamp: new Date().toISOString(),
   });
 });
