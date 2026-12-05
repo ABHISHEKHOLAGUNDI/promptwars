@@ -353,9 +353,47 @@ export const THREAT_DATASET: ThreatSignature[] = [
   },
 ];
 
+interface CompiledThreatEntry {
+  signature: ThreatSignature;
+  multiWordKeywords: string[];
+  singleWordKeywords: string[];
+  phrases: string[];
+  maxPossibleWeight: number;
+}
+
+const TOKENIZE_APOSTROPHE_RE = /['’]/g;
+const TOKENIZE_STRIP_RE = /[^a-z0-9*.\s₹/-]/g;
+const WHITESPACE_SPLIT_RE = /\s+/;
+
+// Pre-compile normalized keyword and phrase structures once at module load time
+const COMPILED_THREAT_DATASET: CompiledThreatEntry[] = THREAT_DATASET.map((signature) => {
+  const multiWordKeywords: string[] = [];
+  const singleWordKeywords: string[] = [];
+  for (const rawKw of signature.keywords) {
+    const kw = rawKw.toLowerCase();
+    if (kw.includes(' ')) {
+      multiWordKeywords.push(kw);
+    } else {
+      singleWordKeywords.push(kw);
+    }
+  }
+  const phrases = signature.phrases.map((p) => p.toLowerCase());
+  const maxPossibleWeight = Math.max(10, (signature.keywords.length * 2 + phrases.length * 4) * 0.55);
+  return {
+    signature,
+    multiWordKeywords,
+    singleWordKeywords,
+    phrases,
+    maxPossibleWeight,
+  };
+});
+
+/**
+ * Normalizes and tokenizes input text for threat-signature matching.
+ */
 function tokenize(text: string): Set<string> {
-  const cleaned = text.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9*.\s₹/-]/g, ' ');
-  return new Set(cleaned.split(/\s+/).filter((t) => t.length >= 2));
+  const cleaned = text.replace(TOKENIZE_APOSTROPHE_RE, '').replace(TOKENIZE_STRIP_RE, ' ');
+  return new Set(cleaned.split(WHITESPACE_SPLIT_RE).filter((t) => t.length >= 2));
 }
 
 export interface RetrievedThreatMatch {
@@ -365,30 +403,35 @@ export interface RetrievedThreatMatch {
 }
 
 /**
- * Retrieves top matching threat signatures from the curated dataset via weighted keyword & phrase scoring.
+ * Retrieves top matching threat signatures from the pre-compiled dataset via weighted keyword and phrase scoring.
  */
 export function retrieveThreatSignatures(text: string, limit = 3): RetrievedThreatMatch[] {
-  const lower = text.toLowerCase().replace(/['’]/g, '');
-  const tokens = tokenize(text);
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+
+  const lower = trimmed.toLowerCase().replace(TOKENIZE_APOSTROPHE_RE, '');
+  const tokens = tokenize(lower);
   const scored: RetrievedThreatMatch[] = [];
 
-  for (const sig of THREAT_DATASET) {
+  for (const entry of COMPILED_THREAT_DATASET) {
     let score = 0;
     const matchedTerms: string[] = [];
 
-    for (const kw of sig.keywords) {
-      if (kw.includes(' ')) {
-        if (lower.includes(kw)) {
-          score += 3;
-          matchedTerms.push(kw);
-        }
-      } else if (tokens.has(kw) || (kw.startsWith('*') && lower.includes(kw))) {
+    for (const kw of entry.multiWordKeywords) {
+      if (lower.includes(kw)) {
+        score += 3;
+        matchedTerms.push(kw);
+      }
+    }
+
+    for (const kw of entry.singleWordKeywords) {
+      if (tokens.has(kw) || (kw.startsWith('*') && lower.includes(kw))) {
         score += 2;
         matchedTerms.push(kw);
       }
     }
 
-    for (const phrase of sig.phrases) {
+    for (const phrase of entry.phrases) {
       if (lower.includes(phrase)) {
         score += 5;
         matchedTerms.push(phrase);
@@ -396,10 +439,9 @@ export function retrieveThreatSignatures(text: string, limit = 3): RetrievedThre
     }
 
     if (score >= 4 && matchedTerms.length >= 2) {
-      const maxPossible = sig.keywords.length * 2 + sig.phrases.length * 4;
-      const similarity = Math.min(0.99, Number((score / Math.max(10, maxPossible * 0.55)).toFixed(2)));
+      const similarity = Math.min(0.99, Number((score / entry.maxPossibleWeight).toFixed(2)));
       scored.push({
-        signature: sig,
+        signature: entry.signature,
         similarity,
         matchedTerms: Array.from(new Set(matchedTerms)).slice(0, 5),
       });

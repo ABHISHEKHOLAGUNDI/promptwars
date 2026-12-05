@@ -6,7 +6,11 @@ import {
   inspectScreenshotWithOpenAi,
   transcribeAudioWithOpenAi,
 } from './ai';
-import { redactSensitiveText, runForensicAnalysis } from './forensics';
+import {
+  OFFICIAL_REFERENCES,
+  redactSensitiveText,
+  runForensicAnalysis,
+} from './forensics';
 import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -71,12 +75,16 @@ function computeRiskLevel(score: number): RiskLevel {
   return 'LIKELY_SAFE';
 }
 
+/**
+ * Health check endpoint reporting D1 database readiness and active AI provider status.
+ */
 app.get('/api/health', async (c) => {
   let dbReady = false;
   try {
     await c.env.DB.prepare('SELECT 1 AS ok').first();
     dbReady = true;
-  } catch {
+  } catch (err) {
+    console.error('Health check DB probe failed:', err);
     dbReady = false;
   }
 
@@ -90,6 +98,19 @@ app.get('/api/health', async (c) => {
   });
 });
 
+/**
+ * Returns the verified directory of official bank, agency, and e-commerce contacts with edge caching.
+ */
+app.get('/api/official-channels', (c) => {
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.json({
+    channels: OFFICIAL_REFERENCES.map((entry) => entry.ref),
+  });
+});
+
+/**
+ * Transcribes uploaded call recordings or WhatsApp voice notes using OpenAI audio models.
+ */
 app.post('/api/transcribe', async (c) => {
   const form = await c.req.formData().catch(() => null);
   const file = form?.get('audio');
@@ -111,6 +132,9 @@ app.post('/api/transcribe', async (c) => {
   return c.json(transcript);
 });
 
+/**
+ * Runs hybrid Stage 02 scam analysis combining 5-axis forensics, RAG matching, DNS checks, and GPT-4.1.
+ */
 app.post('/api/analyze', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = analyzeSchema.safeParse(body);
@@ -224,8 +248,8 @@ app.post('/api/analyze', async (c) => {
         analyzedAt,
       )
       .run();
-  } catch {
-    // Non-fatal in case local DB hasn't been migrated yet
+  } catch (err) {
+    console.error('Non-fatal D1 insert failed for scam_checks:', err);
   }
 
   if (cacheKey && result.aiPowered) {
@@ -239,6 +263,9 @@ app.post('/api/analyze', async (c) => {
   return c.json(result);
 });
 
+/**
+ * Generates an instant in-call rebuttal when a scammer escalates threats mid-conversation.
+ */
 app.post('/api/rebuttal', async (c) => {
   const body = await c.req.json().catch(() => null);
   const schema = z.object({

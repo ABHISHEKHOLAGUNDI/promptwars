@@ -25,8 +25,8 @@ const TACTIC_RULES: TacticRule[] = [
     description: 'Forces you to act in minutes so you do not stop to verify.',
     weight: 22,
     patterns: [
-      { regex: /\b(within\s*\d+\s*(min|minute|minutes|hr|hour|hours)|immediately|right now|urgent|urgently|last warning|final notice|expires? today|today only|tonight|turant)\b/gi, tag: 'Countdown / immediate deadline' },
-      { regex: /\b(account\s*(will be\s*)?(blocked|frozen|suspended|closed|deactivated)|sim\s*(will be\s*)?(blocked|disconnected)|number\s*(will be\s*)?(disconnected|suspended)|power\s*(will be\s*)?cut|electricity\s*disconnected|band ho jayega)\b/gi, tag: 'Threat of account/SIM/utility cut' },
+      { regex: /\b((?:within|in)\s*\d+\s*(min|minute|minutes|hr|hour|hours)|immediately|right now|urgent|urgently|last warning|final notice|expires? today|today only|tonight|turant)\b/gi, tag: 'Countdown / immediate deadline' },
+      { regex: /\b(accounts?\s*(will be\s*)?(blocked|frozen|suspended|closed|deactivated)|sims?\s*(will be\s*)?(blocked|disconnected)|numbers?(?:\s+on\s+your\s+\w+)?\s*(will be\s*)?(disconnected|suspended)|power\s*(will be\s*)?cut|electricity\s*disconnected|band ho jayega)\b/gi, tag: 'Threat of account/SIM/utility cut' },
       { regex: /\b(arrest warrant|non-bailable|fir\s*(filed|registered)|case registered|court order|legal action)\b/gi, tag: 'Legal/warrant threat' },
     ],
   },
@@ -58,10 +58,10 @@ const TACTIC_RULES: TacticRule[] = [
     description: 'Asks for money, OTP/PIN, a "verification transfer", or screen-sharing apps.',
     weight: 28,
     patterns: [
-      { regex: /\b(safe account|escrow account|rbi\s*verification|security deposit|refundable deposit|processing fee|registration fee|clearance fee|customs duty|release fee)\b/gi, tag: 'Fake verification / clearance fee' },
+      { regex: /\b(safe account|escrow account|rbi\s*verification|security deposit|refundable(?:\s+[a-z]+){0,3}\s+deposit|processing fee|registration fee|clearance fee|customs duty|release fee|withdrawal tax)\b/gi, tag: 'Fake verification / clearance fee' },
       { regex: /\b(share\s*(your\s*)?(otp|pin|cvv|mpin)|send\s*(money|rs\.?|inr|₹)|transfer\s*(money|funds|rs\.?|inr|₹)|pay\s*\*?(rs\.?|inr|₹)\s*[\d,.]+|via\s*upi|upi\s*pin|scan(?:ning)?\s*(the\s*)?qr\s*(code)?)\b/gi, tag: 'Payment / UPI / QR / PIN demand' },
       { regex: /(?:anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(?:your\s*)?screen|download\s*(?:this\s*)?(?:app|apk)|[a-z0-9_-]+\.apk\b|\.apk\b|\*401\*|\*\*21\*|\*21\*)/gi, tag: 'Remote-access / APK / call-forwarding trap' },
-      { regex: /\b(prepaid task|like and subscribe|telegram\s*(task|group|channel)|guaranteed\s*(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)\s*rs\.?\s*\d+|upper circuit|block deal|withdrawal tax|reward points|scratch card|lucky draw|paise bhejo)\b/gi, tag: 'Task / investment / reward fee trap' },
+      { regex: /\b(prepaid task|like and subscribe|liking youtube|telegram\s*(?:task|group|channel)|guaranteed\s*(?:\d+%\s*)?(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)|upper circuit|block deal|reward points|scratch card|lucky draw|paise bhejo|vip\s*(?:task|ipo))\b/gi, tag: 'Task / investment / reward fee trap' },
     ],
   },
   {
@@ -276,7 +276,10 @@ const PLAYBOOKS: Record<string, Playbook> = {
   },
 };
 
-function isAllowlistedDomain(hostname: string): boolean {
+/**
+ * Checks whether a hostname matches a verified official Indian banking, government, or e-commerce domain.
+ */
+export function isAllowlistedDomain(hostname: string): boolean {
   const lower = hostname.toLowerCase().replace(/^www\./, '');
   for (const allowed of OFFICIAL_DOMAIN_ALLOWLIST) {
     if (lower === allowed || lower.endsWith(`.${allowed}`)) {
@@ -286,7 +289,10 @@ function isAllowlistedDomain(hostname: string): boolean {
   return false;
 }
 
-function extractCandidateUrls(text: string, explicitUrl?: string): string[] {
+/**
+ * Extracts and normalizes candidate HTTP(S) URLs and bare domains from input text.
+ */
+export function extractCandidateUrls(text: string, explicitUrl?: string): string[] {
   const found = new Set<string>();
   const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/gi;
   const bareDomainRegex = /\b(?:[a-z0-9-]+\.)+(?:com|in|co\.in|org|net|xyz|top|click|loan|tk|ml|ga|cf|gq|buzz|vip|icu|work|ly|me|io|app|gov\.in)(?:\/[^\s<>"{}|\\^`[\]]*)?/gi;
@@ -519,7 +525,10 @@ export interface ForensicDraft {
   helplines: HelplineItem[];
 }
 
-const OFFICIAL_REFERENCES: { pattern: RegExp; ref: OfficialReference }[] = [
+/**
+ * Catalog of official websites and helplines for frequently impersonated brands and government agencies.
+ */
+export const OFFICIAL_REFERENCES: { pattern: RegExp; ref: OfficialReference }[] = [
   {
     pattern: /\b(sbi|yono|state bank)\b/i,
     ref: {
@@ -630,7 +639,10 @@ const OFFICIAL_REFERENCES: { pattern: RegExp; ref: OfficialReference }[] = [
   },
 ];
 
-function detectOfficialReferences(text: string): OfficialReference[] {
+/**
+ * Matches impersonated banks, agencies, or e-commerce brands to their verified official contacts.
+ */
+export function detectOfficialReferences(text: string): OfficialReference[] {
   const seen = new Set<string>();
   const matches: OfficialReference[] = [];
   for (const item of OFFICIAL_REFERENCES) {
@@ -643,6 +655,9 @@ function detectOfficialReferences(text: string): OfficialReference[] {
   return matches;
 }
 
+/**
+ * Runs deterministic 5-axis hook scoring, RAG threat-signature matching, and live DNS inspection.
+ */
 export async function runForensicAnalysis(
   text: string,
   _mode: AnalyzeMode,
@@ -654,9 +669,9 @@ export async function runForensicAnalysis(
   const tactics: TacticScore[] = TACTIC_RULES.map((rule) => {
     const matches = new Set<string>();
     for (const pattern of rule.patterns) {
-      const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
+      pattern.regex.lastIndex = 0;
       let hit: RegExpExecArray | null;
-      while ((hit = regex.exec(combinedText)) !== null) {
+      while ((hit = pattern.regex.exec(combinedText)) !== null) {
         const prefix = combinedText.slice(Math.max(0, hit.index - 18), hit.index).toLowerCase();
         // Skip defensive bank disclaimers like "never share OTP" or benign ride/delivery doorstep PINs
         if (rule.id === 'coercion') {
@@ -720,11 +735,18 @@ export async function runForensicAnalysis(
   const ragMatches = retrieveThreatSignatures(combinedText, 3);
   const topRag = ragMatches[0];
   const ragBoost =
-    topRag && topRag.signature.expectedLevel === 'HIGH_RISK' && topRag.similarity >= 0.45
-      ? Math.round(topRag.similarity * 38)
+    topRag &&
+    topRag.signature.expectedLevel === 'HIGH_RISK' &&
+    (topRag.similarity >= 0.45 || (topRag.similarity >= 0.3 && topRag.matchedTerms.length >= 3))
+      ? Math.max(35, Math.round(topRag.similarity * 55))
       : 0;
 
-  const apkMalwareFlag = /(?:[a-z0-9_-]+\.apk\b|\.apk\b|\*401\*|\*\*21\*|\*21\*)/i.test(combinedText) ? 55 : 0;
+  const apkMalwareFlag =
+    /(?:[a-z0-9_-]+\.apk\b|\.apk\b|\*401\*|\*\*21\*|\*21\*|\b(?:anydesk|teamviewer|quicksupport|rustdesk)\b)/i.test(
+      combinedText,
+    )
+      ? 55
+      : 0;
   const utilityTrapFlag =
     /\b(bescom|msedcl|tata power|electricity|power\s*cut|fastag)\b/i.test(combinedText) && hasPersonalPhoneContact
       ? 25

@@ -40,9 +40,9 @@ Every scam operates in two stages: **01. The Approach** (call, SMS, WhatsApp, em
 ### Evaluation Focus Areas
 - **Code Quality & Maintainability:** Strict TypeScript (`npm run typecheck`), modular separation across `server/` (`forensics.ts`, `scamDataset.ts`, `ai.ts`, `index.ts`, `types.ts`) and `src/components/`.
 - **Security:** Encrypted Cloudflare Worker secret (`OPENAI_API_KEY`), Zod payload/image validation, PII redaction prior to D1 storage, and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
-- **Efficiency:** Sub-6ms Cloudflare Workers edge runtime, bounded 5-minute TTL caches for DNS-over-HTTPS (`server/forensics.ts`) and repeated text analyses (`server/index.ts`), route-level code splitting (`React.lazy` + `Suspense`), client-side `<canvas>` screenshot compression, and `AbortController` request cancellation.
-- **Testing:** Automated unit & HTTP API integration suite (`npm test` via `tests/forensics.test.ts` & `tests/api.test.ts` — 14/14 assertions passing) + GitHub Actions CI (`.github/workflows/ci.yml`) + 18/18 live production accuracy verification across scams and legitimate controls.
-- **Accessibility:** High-contrast verdict cards, skip-to-content link, `Parent Simple Mode` toggle, `aria-live="polite"`, `aria-pressed`, `role="progressbar"` states, and offline `speechSynthesis` audio read-aloud.
+- **Efficiency:** Sub-6ms Cloudflare Workers edge runtime, bounded 5-minute TTL caches for DNS-over-HTTPS (`server/forensics.ts`) and repeated text analyses (`server/index.ts`), `Cache-Control: public, max-age=300` on `/api/official-channels`, route & panel code splitting (`React.lazy` + `Suspense`, `React.memo` on `CoolingOffTimer`), `300ms` debounced radar evaluation, and `AbortController` request cancellation.
+- **Testing:** **34 / 34 automated Vitest tests passing** across `tests/rag-engine.test.ts` (24 unit & calibration cases), `tests/api.test.ts` (6 Hono integration cases), and `tests/safety-protocols.test.ts` (4 URL/protocol cases), plus GitHub Actions CI (`.github/workflows/ci.yml`).
+- **Accessibility:** High-contrast verdict cards, skip-to-content link, `Parent Simple Mode` toggle, `aria-live="polite"`, `aria-pressed`, `role="progressbar"` states, `focus-visible` keyboard rings, and offline `speechSynthesis` audio read-aloud.
 
 ---
 
@@ -93,7 +93,22 @@ flowchart LR
 
 ---
 
-## 5. Local Development & Deployment
+## 5. Testing & Verification
+Run the full TypeScript check, Vitest unit/integration suite (**34/34 passing**), V8 coverage report, and production bundle:
+```bash
+npx tsc --noEmit
+npm test
+npm run test:coverage
+npm run build
+```
+
+- `tests/rag-engine.test.ts` (24 tests): Covers Digital Arrest, TRAI SIM, Meesho/Valmo COD & QR, Blinkit QR, Amazon scratch card, `*401*`, voice cloning, `.apk` spyware, BESCOM, credit card phishing, OLX QR, Telegram tasks, crypto/IPO, Hinglish, AnyDesk, 5 false-positive safe controls, and edge cases (`''`, whitespace, 10k chars, malformed URLs).
+- `tests/api.test.ts` (6 tests): Tests Hono routes via `app.request()` (`/api/health`, `/api/official-channels` cache header, `/api/analyze` validation & offline fallback, `/api/family-checks/:id` 404 & lifecycle, `/api/rebuttal`).
+- `tests/safety-protocols.test.ts` (4 tests): Tests URL extraction, allowlisted domains, official channel matching, and 120s Emergency Freeze routing (`1930`, `##002#`).
+
+---
+
+## 6. Local Development & Deployment
 ```bash
 npm install
 npm run db:migrate:local

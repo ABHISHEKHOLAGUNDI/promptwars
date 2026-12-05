@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
   Eye,
@@ -15,12 +15,21 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react';
-import { AnalysisReport } from '../components/AnalysisReport';
-import { EmergencyFreezePanel } from '../components/EmergencyFreezePanel';
-import { LiveCallSimulator } from '../components/LiveCallSimulator';
-import { PanicTriagePanel } from '../components/PanicTriagePanel';
 import { SCAM_SCENARIOS } from '../data/scenarios';
 import type { AnalysisResult, AnalyzeMode } from '../types';
+
+const AnalysisReport = lazy(() =>
+  import('../components/AnalysisReport').then((m) => ({ default: m.AnalysisReport })),
+);
+const EmergencyFreezePanel = lazy(() =>
+  import('../components/EmergencyFreezePanel').then((m) => ({ default: m.EmergencyFreezePanel })),
+);
+const LiveCallSimulator = lazy(() =>
+  import('../components/LiveCallSimulator').then((m) => ({ default: m.LiveCallSimulator })),
+);
+const PanicTriagePanel = lazy(() =>
+  import('../components/PanicTriagePanel').then((m) => ({ default: m.PanicTriagePanel })),
+);
 
 interface SpeechRecognitionInstance {
   continuous: boolean;
@@ -47,12 +56,14 @@ const JUDGE_DEMO_IDS = ['digital-arrest', 'voice-clone', 'blinkit-qr', 'safe-ube
 const SECONDARY_EXAMPLE_IDS = ['meesho-cod', 'bank-kyc', 'safe-bank'];
 
 /**
- * Primary Stage 02 ("The Hook") scam interruption workspace.
+ * Primary Stage 02 ("The Hook") scam interruption workspace with lazy-loaded panels,
+ * debounced live hook detection, and AbortController request cancellation.
  */
 export function HomePage() {
   const [tab, setTab] = useState<WorkspaceTab>('check');
   const [text, setText] = useState('');
   const [urlInput, setUrlInput] = useState('');
+  const [debouncedInput, setDebouncedInput] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [imageName, setImageName] = useState<string | null>(null);
   const [simpleMode, setSimpleMode] = useState(false);
@@ -72,11 +83,27 @@ export function HomePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
-  const liveRadarHits = useMemo(() => {
-    const combined = `${text} ${urlInput}`.trim();
-    if (combined.length < 4) return [];
-    return LIVE_RADAR_RULES.filter((rule) => rule.regex.test(combined));
+  // 300ms debounce on live text/URL radar evaluation
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedInput(`${text} ${urlInput}`.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [text, urlInput]);
+
+  const liveRadarHits = useMemo(() => {
+    if (debouncedInput.length < 4) return [];
+    return LIVE_RADAR_RULES.filter((rule) => rule.regex.test(debouncedInput));
+  }, [debouncedInput]);
+
+  const judgeDemos = useMemo(
+    () => SCAM_SCENARIOS.filter((s) => JUDGE_DEMO_IDS.includes(s.id)),
+    [],
+  );
+  const secondaryExamples = useMemo(
+    () => SCAM_SCENARIOS.filter((s) => SECONDARY_EXAMPLE_IDS.includes(s.id)),
+    [],
+  );
 
   useEffect(() => {
     return () => {
@@ -88,6 +115,64 @@ export function HomePage() {
     };
   }, []);
 
+  const runCheck = useCallback(
+    async (
+      overrideText?: string,
+      overrideMode?: AnalyzeMode,
+      overrideUrl?: string,
+      overrideImage?: string | null,
+    ) => {
+      const payloadText = (overrideText ?? text).trim();
+      const payloadUrl = (overrideUrl ?? urlInput).trim();
+      const payloadImage = overrideImage === undefined ? imageDataUrl : overrideImage;
+      const payloadMode: AnalyzeMode =
+        overrideMode ?? (tab === 'link_upi' ? (payloadUrl ? 'link' : 'upi') : 'call');
+
+      if (payloadText.length < 3 && payloadUrl.length < 4 && !payloadImage) {
+        setError('Paste a message, type what the caller said, enter a link, or attach a screenshot.');
+        return;
+      }
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setLoading(true);
+      setError(null);
+
+      try {
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: payloadText,
+            mode: payloadMode,
+            url: payloadUrl || undefined,
+            imageDataUrl: payloadImage || undefined,
+          }),
+        });
+        const data = (await res.json()) as AnalysisResult & { error?: string };
+        if (!res.ok) {
+          throw new Error(data.error ?? 'Analysis failed.');
+        }
+        setResult(data);
+        window.setTimeout(() => {
+          reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 100);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unable to analyze right now.');
+      } finally {
+        if (abortControllerRef.current === controller) {
+          setLoading(false);
+        }
+      }
+    },
+    [text, urlInput, imageDataUrl, tab],
+  );
+
+  // Auto-analyze live speakerphone speech after brief pause
   useEffect(() => {
     if (!listening) return;
     const trimmed = text.trim();
@@ -99,16 +184,16 @@ export function HomePage() {
     micAutoCheckTimerRef.current = window.setTimeout(() => {
       lastAutoCheckedRef.current = trimmed;
       void runCheck(trimmed, 'call', '', null);
-    }, 1700);
+    }, 1500);
 
     return () => {
       if (micAutoCheckTimerRef.current) {
         window.clearTimeout(micAutoCheckTimerRef.current);
       }
     };
-  }, [listening, text]);
+  }, [listening, text, runCheck]);
 
-  async function compressAndAttachImage(file: File) {
+  const compressAndAttachImage = useCallback((file: File) => {
     if (!file.type.startsWith('image/')) {
       setError('Please select a PNG, JPG, or WebP screenshot.');
       return;
@@ -143,84 +228,33 @@ export function HomePage() {
       img.src = rawUrl;
     };
     reader.readAsDataURL(file);
-  }
+  }, []);
 
-  async function handleAudioUpload(file: File) {
-    setTranscribing(true);
-    setError(null);
-    try {
-      const form = new FormData();
-      form.append('audio', file);
-      const res = await fetch('/api/transcribe', { method: 'POST', body: form });
-      const data = (await res.json()) as { text?: string; error?: string };
-      if (!res.ok || !data.text) {
-        throw new Error(data.error ?? 'Could not transcribe audio clip.');
+  const handleAudioUpload = useCallback(
+    async (file: File) => {
+      setTranscribing(true);
+      setError(null);
+      try {
+        const form = new FormData();
+        form.append('audio', file);
+        const res = await fetch('/api/transcribe', { method: 'POST', body: form });
+        const data = (await res.json()) as { text?: string; error?: string };
+        if (!res.ok || !data.text) {
+          throw new Error(data.error ?? 'Could not transcribe audio clip.');
+        }
+        setTab('check');
+        setText(data.text);
+        await runCheck(data.text, 'call', urlInput, imageDataUrl);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to transcribe audio right now.');
+      } finally {
+        setTranscribing(false);
       }
-      setTab('check');
-      setText(data.text);
-      await runCheck(data.text, 'call', urlInput, imageDataUrl);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to transcribe audio right now.');
-    } finally {
-      setTranscribing(false);
-    }
-  }
+    },
+    [runCheck, urlInput, imageDataUrl],
+  );
 
-  async function runCheck(
-    overrideText?: string,
-    overrideMode?: AnalyzeMode,
-    overrideUrl?: string,
-    overrideImage?: string | null,
-  ) {
-    const payloadText = (overrideText ?? text).trim();
-    const payloadUrl = (overrideUrl ?? urlInput).trim();
-    const payloadImage = overrideImage === undefined ? imageDataUrl : overrideImage;
-    const payloadMode: AnalyzeMode =
-      overrideMode ?? (tab === 'link_upi' ? (payloadUrl ? 'link' : 'upi') : 'call');
-
-    if (payloadText.length < 3 && payloadUrl.length < 4 && !payloadImage) {
-      setError('Paste a message, type what the caller said, enter a link, or attach a screenshot.');
-      return;
-    }
-
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: payloadText,
-          mode: payloadMode,
-          url: payloadUrl || undefined,
-          imageDataUrl: payloadImage || undefined,
-        }),
-      });
-      const data = (await res.json()) as AnalysisResult & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error ?? 'Analysis failed.');
-      }
-      setResult(data);
-      window.setTimeout(() => {
-        reportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : 'Unable to analyze right now.');
-    } finally {
-      if (abortControllerRef.current === controller) {
-        setLoading(false);
-      }
-    }
-  }
-
-  function toggleMicrophone() {
+  const toggleMicrophone = useCallback(() => {
     if (listening) {
       recognitionRef.current?.stop();
       setListening(false);
@@ -253,9 +287,9 @@ export function HomePage() {
     recognitionRef.current = recognition;
     setListening(true);
     recognition.start();
-  }
+  }, [listening]);
 
-  function speakCalmPanicGuide() {
+  const speakCalmPanicGuide = useCallback(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const msg = new SpeechSynthesisUtterance(
@@ -263,21 +297,43 @@ export function HomePage() {
     );
     msg.rate = 0.92;
     window.speechSynthesis.speak(msg);
-  }
+  }, []);
 
-  function triggerScenario(scenarioId: string) {
-    const scenario = SCAM_SCENARIOS.find((s) => s.id === scenarioId);
-    if (!scenario) return;
-    setTab(scenario.url ? 'link_upi' : 'check');
-    setText(scenario.text);
-    setUrlInput(scenario.url ?? '');
-    setImageDataUrl(null);
-    setImageName(null);
-    void runCheck(scenario.text, scenario.mode, scenario.url ?? '', null);
-  }
+  const triggerScenario = useCallback(
+    (scenarioId: string) => {
+      const scenario = SCAM_SCENARIOS.find((s) => s.id === scenarioId);
+      if (!scenario) return;
+      setTab(scenario.url ? 'link_upi' : 'check');
+      setText(scenario.text);
+      setUrlInput(scenario.url ?? '');
+      setImageDataUrl(null);
+      setImageName(null);
+      void runCheck(scenario.text, scenario.mode, scenario.url ?? '', null);
+    },
+    [runCheck],
+  );
 
-  const judgeDemos = SCAM_SCENARIOS.filter((s) => JUDGE_DEMO_IDS.includes(s.id));
-  const secondaryExamples = SCAM_SCENARIOS.filter((s) => SECONDARY_EXAMPLE_IDS.includes(s.id));
+  const handlePanicSubmit = useCallback(
+    (triageText: string, triageMode: AnalyzeMode) => {
+      setText(triageText);
+      void runCheck(triageText, triageMode, '', null);
+    },
+    [runCheck],
+  );
+
+  const handleSimulationComplete = useCallback(
+    (transcript: string, simMode: AnalyzeMode) => {
+      setTab('check');
+      setText(transcript);
+      setUrlInput('');
+      setImageDataUrl(null);
+      void runCheck(transcript, simMode, '', null);
+    },
+    [runCheck],
+  );
+
+  const handleValidationError = useCallback((msg: string) => setError(msg), []);
+  const handleClearError = useCallback(() => setError(null), []);
 
   return (
     <div className="space-y-6">
@@ -301,7 +357,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={speakCalmPanicGuide}
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-slate-900 shadow-sm hover:bg-slate-100 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-slate-900 shadow-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition"
             >
               <Volume2 className="h-4 w-4 text-rose-600" aria-hidden="true" />
               Hear Calm Guide
@@ -310,7 +366,7 @@ export function HomePage() {
               type="button"
               aria-pressed={simpleMode}
               onClick={() => setSimpleMode((prev) => !prev)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 transition ${
                 simpleMode
                   ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
                   : 'bg-white/10 text-white hover:bg-white/20'
@@ -323,7 +379,7 @@ export function HomePage() {
               type="button"
               aria-pressed={showSimulator}
               onClick={() => setShowSimulator((s) => !s)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 transition ${
                 showSimulator
                   ? 'bg-rose-600 text-white'
                   : 'bg-white/10 text-slate-200 hover:bg-white/20'
@@ -358,7 +414,7 @@ export function HomePage() {
                 type="button"
                 disabled={loading}
                 onClick={() => triggerScenario(scenario.id)}
-                className={`flex flex-col items-start justify-between gap-1.5 rounded-xl border p-3 text-left transition disabled:opacity-60 ${
+                className={`flex flex-col items-start justify-between gap-1.5 rounded-xl border p-3 text-left transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
                   isSafe
                     ? 'border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100/80'
                     : 'border-rose-200 bg-rose-50/60 hover:bg-rose-100/70'
@@ -379,15 +435,9 @@ export function HomePage() {
       </section>
 
       {showSimulator && (
-        <LiveCallSimulator
-          onSimulationComplete={(transcript, simMode) => {
-            setTab('check');
-            setText(transcript);
-            setUrlInput('');
-            setImageDataUrl(null);
-            void runCheck(transcript, simMode, '', null);
-          }}
-        />
+        <Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-500">Loading simulator...</div>}>
+          <LiveCallSimulator onSimulationComplete={handleSimulationComplete} />
+        </Suspense>
       )}
 
       {/* Single Focused Workspace Card */}
@@ -398,7 +448,7 @@ export function HomePage() {
             role="tab"
             aria-selected={tab === 'check'}
             onClick={() => setTab('check')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
               tab === 'check' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -410,7 +460,7 @@ export function HomePage() {
             role="tab"
             aria-selected={tab === 'panic_triage'}
             onClick={() => setTab('panic_triage')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 ${
               tab === 'panic_triage' ? 'bg-rose-600 text-white shadow-sm' : 'text-rose-700 hover:bg-rose-50'
             }`}
           >
@@ -422,7 +472,7 @@ export function HomePage() {
             role="tab"
             aria-selected={tab === 'link_upi'}
             onClick={() => setTab('link_upi')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
               tab === 'link_upi' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -434,7 +484,7 @@ export function HomePage() {
             role="tab"
             aria-selected={tab === 'emergency_freeze'}
             onClick={() => setTab('emergency_freeze')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${
               tab === 'emergency_freeze'
                 ? 'bg-amber-600 text-white shadow-sm'
                 : 'text-amber-800 hover:bg-amber-50'
@@ -446,18 +496,19 @@ export function HomePage() {
         </div>
 
         {tab === 'emergency_freeze' ? (
-          <EmergencyFreezePanel />
+          <Suspense fallback={<div className="p-4 text-xs text-slate-500">Loading emergency freeze protocol...</div>}>
+            <EmergencyFreezePanel />
+          </Suspense>
         ) : tab === 'panic_triage' ? (
-          <PanicTriagePanel
-            loading={loading}
-            error={error}
-            onValidationError={(msg) => setError(msg)}
-            onClearError={() => setError(null)}
-            onSubmit={(triageText, triageMode) => {
-              setText(triageText);
-              void runCheck(triageText, triageMode, '', null);
-            }}
-          />
+          <Suspense fallback={<div className="p-4 text-xs text-slate-500">Loading 2-tap panic triage...</div>}>
+            <PanicTriagePanel
+              loading={loading}
+              error={error}
+              onValidationError={handleValidationError}
+              onClearError={handleClearError}
+              onSubmit={handlePanicSubmit}
+            />
+          </Suspense>
         ) : (
           <div className="space-y-4">
             {tab === 'link_upi' && (
@@ -506,7 +557,7 @@ export function HomePage() {
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (file) void compressAndAttachImage(file);
+                        if (file) compressAndAttachImage(file);
                         e.target.value = '';
                       }}
                     />
@@ -514,7 +565,7 @@ export function HomePage() {
                       type="button"
                       aria-pressed={listening}
                       onClick={toggleMicrophone}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border transition ${
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${
                         listening
                           ? 'border-rose-300 bg-rose-50 text-rose-700 animate-pulse'
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
@@ -527,7 +578,7 @@ export function HomePage() {
                       type="button"
                       onClick={() => audioInputRef.current?.click()}
                       disabled={transcribing}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                     >
                       <AudioLines className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
                       {transcribing ? 'Transcribing...' : 'Voice Note'}
@@ -535,7 +586,7 @@ export function HomePage() {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                     >
                       <ImagePlus className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
                       Screenshot / QR
@@ -555,7 +606,7 @@ export function HomePage() {
                   for (let i = 0; i < items.length; i += 1) {
                     if (items[i].type.startsWith('image/')) {
                       const file = items[i].getAsFile();
-                      if (file) void compressAndAttachImage(file);
+                      if (file) compressAndAttachImage(file);
                       break;
                     }
                   }
@@ -601,7 +652,7 @@ export function HomePage() {
             )}
 
             {liveRadarHits.length > 0 && (
-              <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5">
+              <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5">
                 <span className="inline-flex items-center gap-1 text-xs font-extrabold text-rose-800">
                   <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                   Pressure Hook Detected:
@@ -629,7 +680,7 @@ export function HomePage() {
                   type="button"
                   onClick={() => void runCheck()}
                   disabled={loading || transcribing}
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60 transition"
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 transition"
                 >
                   <Sparkles className="h-4 w-4 text-emerald-400" aria-hidden="true" />
                   {loading ? 'Analyzing Hook & Domain...' : 'Check Now — Am I Safe?'}
@@ -645,7 +696,7 @@ export function HomePage() {
                       setResult(null);
                       setError(null);
                     }}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                   >
                     Clear
                   </button>
@@ -662,7 +713,7 @@ export function HomePage() {
                   key={scenario.id}
                   type="button"
                   onClick={() => triggerScenario(scenario.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold border transition ${
+                  className={`rounded-full px-3 py-1 text-xs font-semibold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
                     scenario.id.startsWith('safe-')
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
@@ -677,7 +728,11 @@ export function HomePage() {
       </section>
 
       <div ref={reportRef}>
-        {result && <AnalysisReport result={result} simpleMode={simpleMode} />}
+        {result && (
+          <Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Rendering verdict report...</div>}>
+            <AnalysisReport result={result} simpleMode={simpleMode} />
+          </Suspense>
+        )}
       </div>
     </div>
   );
