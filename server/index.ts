@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { enrichWithWorkersAi, inspectScreenshotWithOpenAi } from './ai';
+import { enrichWithWorkersAi, inspectScreenshotWithOpenAi, transcribeAudioWithOpenAi } from './ai';
 import { redactSensitiveText, runForensicAnalysis } from './forensics';
 import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from './types';
 
@@ -73,6 +73,27 @@ app.get('/api/health', async (c) => {
   });
 });
 
+app.post('/api/transcribe', async (c) => {
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get('audio');
+  if (!(file instanceof File)) {
+    return c.json({ error: 'Please upload an audio clip or voice note.' }, 400);
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    return c.json({ error: 'Audio clip is too large (max 8MB).' }, 400);
+  }
+
+  const transcript = await transcribeAudioWithOpenAi(c.env, file);
+  if (!transcript) {
+    return c.json(
+      { error: 'Unable to transcribe this audio clip. You can paste what the caller said instead.' },
+      502,
+    );
+  }
+
+  return c.json(transcript);
+});
+
 app.post('/api/analyze', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = analyzeSchema.safeParse(body);
@@ -133,6 +154,7 @@ app.post('/api/analyze', async (c) => {
     sayThisScripts: aiEnrichment?.sayThisScripts ?? draft.sayThisScripts,
     tactics: draft.tactics,
     urlInspections: draft.urlInspections,
+    officialMatches: draft.officialMatches,
     helplines: draft.helplines,
     aiPowered: Boolean(aiEnrichment || vision),
     aiModel: aiEnrichment?.aiModel ?? vision?.model ?? null,

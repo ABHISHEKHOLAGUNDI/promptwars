@@ -1,39 +1,31 @@
 # PauseFirst AI — Fraud Shield
 
-Real-time AI scam interrupter and family co-pilot built for **PromptWars X Quad Bengaluru** (*Hack2Skill | Google for Developers | Quad AI*) — **Challenge: Fraud Shield: Fighting AI-Powered Scams**.
+Real-time **Hook-Stage Scam Interrupter** and **Family Co-Pilot** built for **PromptWars X Quad Bengaluru** (*Hack2Skill | Google for Developers | Quad AI*) — **Challenge: Fraud Shield: Fighting AI-Powered Scams**.
 
 - **Live App:** https://pausefirst-fraud-shield.abhishekholagundi.workers.dev
 - **Repository:** https://github.com/ABHISHEKHOLAGUNDI/promptwars
 
 ---
 
-## Problem & Approach
-Every scam relies on two stages before financial or data loss occurs:
-1. **The Approach:** Calls, SMS, WhatsApp, video calls, fake websites, courier notices, or job offers impersonating police, banks, relatives, or employers.
-2. **The Hook:** Psychological pressure — artificial urgency, secrecy/isolation (*"do not hang up or tell anyone"*), authority fear (*"Digital Arrest / CBI / RBI"*), and payment or screen-share coercion.
+## Why PauseFirst AI Is Different
+Most anti-scam tools are passive link checkers or generic chat wrappers that expect a panicked user to type carefully and read essays. **PauseFirst AI** goes deep on **Stage 02: The Hook** — built specifically for **scared, rushed, non-tech-savvy users** (elderly parents, first-time smartphone users, students, job seekers) during the critical 30 seconds before money or an OTP is lost:
 
-**PauseFirst AI** goes deep on **interrupting the Hook in real time** (while inspecting Approach messages, screenshots, and links) for panicked, non-tech-savvy users (elderly parents, first-time smartphone users, students, job seekers).
-
----
-
-## Key Features
-- **Instant Panic Mode & Parent Simple Mode:** High-contrast accessible UI with a 1-tap **Parent Simple Mode** toggle (removes technical charts and shows only oversized verdict, voice read-aloud, reply scripts, and family WhatsApp verification), 1-tap calming voice guide (`speechSynthesis`), and `1930` Cyber Crime Helpline access.
-- **Multimodal Screenshot / Fake Warrant / UPI QR Scanner (OpenAI Vision):** Users can upload or paste screenshots of WhatsApp threats, fake CBI/Police arrest notices, KYC SMS, or UPI collect screens. `gpt-4o-mini` Vision extracts visible text, URLs, and visual spoofing cues and feeds them directly into the Hook analyzer.
-- **Live Speakerphone Call Co-Pilot:** Browser Web Speech API (`SpeechRecognition`) transcribes live calls alongside SMS/WhatsApp/Email/URL/UPI inputs.
-- **Hybrid Forensic + Dual-AI Engine:**
-  - **5-Axis Psychological Hook Analyzer:** Detects *Urgency & Panic Deadlines*, *Secrecy & Isolation*, *Authority & Brand Spoofing*, *Money/OTP/Remote-Access Coercion*, and *Relative Emergency / Voice-Clone* patterns.
-  - **Link & Live Cloudflare DNS Forensics:** Flags IP links, `.apk` downloads, URL shorteners, risky TLDs, brand lookalike domains, and performs live DNS-over-HTTPS resolution via `cloudflare-dns.com/dns-query`.
-  - **OpenAI (`gpt-4o-mini`) + Cloudflare Workers AI (`@cf/meta/llama-3.1-8b-instruct`) Fallback:** Generates calm plain-English explanations, 3 immediate action steps, and exact *"Say This / Reply This"* scripts.
-- **Pause & Ask My Family (`/verify/:id`):** Creates a live Cloudflare D1 check-in link (shareable via WhatsApp) so a trusted family member can review the risk breakdown and confirm *"Scam — Hang Up"* in real time.
-- **1-Click `1930` / `cybercrime.gov.in` Incident Report Draft:** Copies a formatted incident summary with timestamp, scam category, risk score, suspect URLs, and red flags for immediate reporting.
-- **2-Minute Safe-Word & Survival Playbook (`/playbook`):** Helps families set a shared safe-word to defeat AI voice-cloning scams.
+1. **Zero-Typing 2-Tap Panic Triage:** Shaking or non-tech-savvy users simply tap *who is pressuring them* and *what they are demanding* for an instant verdict, voice guidance, and hang-up script.
+2. **60-Second Cooling-Off Shield Timer:** Automatically starts on risky alerts to break artificial scam countdowns (*"Real Police, CBI, and Banks never penalize you for taking 60 seconds to verify."*).
+3. **Live Call Interruption Demo + Real-Time Speakerphone Hook Radar:** Highlights psychological pressure triggers (*Authority Spoofing, Isolation, Urgency, Money/OTP Coercion, Relative Emergency*) in real time as phrases appear or play aloud.
+4. **WhatsApp Voice Note & Call Recording Transcription (`openai/whisper-1`):** Upload recorded calls or scary voice notes (to catch AI voice-cloned relatives or fake CBI officers).
+5. **Multimodal Screenshot / Fake Warrant / UPI QR Vision (`openai/gpt-4o-mini`):** Upload or paste screenshots of WhatsApp threats, fake arrest notices, KYC SMS, or UPI payment screens.
+6. **Verified Official Channel Lookup + Live Cloudflare DNS Forensics:** Displays the real official website and toll-free helpline (SBI, HDFC, ICICI, Axis, RBI, CBI, TRAI, India Post/FedEx, NPCI/UPI) right alongside fake lookalike domains.
+7. **Parent Simple Mode + 1-Tap Voice Reply Scripts:** Removes technical clutter and reads firm hang-up scripts aloud for speakerphone use.
+8. **Pause & Ask My Family (`/verify/:id`) + 1-Click `1930` Complaint Draft:** Creates a live Cloudflare D1 WhatsApp check-in link for a trusted family member and generates a copy-ready `1930` / `cybercrime.gov.in` incident report.
+9. **2-Minute Family Safe-Word Playbook (`/playbook`):** Defeats AI voice-cloning scams with a private family verification code.
 
 ---
 
 ## Architecture
 - **Frontend:** React 18 + Vite + Tailwind CSS served via **Cloudflare Workers Static Assets** (`./dist`)
 - **Backend API:** **Hono** running on **Cloudflare Workers** (`server/index.ts`, `server/forensics.ts`, `server/ai.ts`)
-- **AI Inference:** **OpenAI API (`gpt-4o-mini` Text + Vision)** with **Cloudflare Workers AI** (`AI` binding) fallback
+- **AI Inference:** **OpenAI API** (`gpt-4o-mini` Text + Vision, `whisper-1` Audio Transcription) with **Cloudflare Workers AI** (`@cf/meta/llama-3.1-8b-instruct`) fallback
 - **Database:** **Cloudflare D1** (`DB` binding, SQLite migrations in `drizzle/migrations/0000_initial.sql`)
 
 ---

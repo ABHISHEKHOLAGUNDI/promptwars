@@ -233,7 +233,7 @@ export async function enrichWithWorkersAi(
     'You are PauseFirst AI, a calm fraud-shield assistant protecting panicked everyday users (especially elderly parents, students, and job seekers) from scams.',
     'Respond ONLY with valid JSON containing keys:',
     '"calmSummary" (1-2 calm reassuring plain-English sentences),',
-    '"whyItIsATrap" (array of 2-4 concise plain-English bullet strings explaining the specific hook or red flags),',
+    '"whyItIsATrap" (array of 2-3 concise plain-English bullet strings; if baselineRiskScore < 28 and there are no imageFindings/urlFlags, instead list 2 calm observations explaining why no scam hook was found and what normal verification looks like—do NOT invent fake red flags on legitimate bank alerts),',
     '"actionSteps" (array of 3 clear immediate step strings),',
     '"sayThisScripts" (array of 1-2 short firm sentences the user can read aloud or reply),',
     '"scoreAdjustment" (integer between -8 and +12, or up to +25 if imageFindings clearly reveal a scam).',
@@ -270,4 +270,43 @@ export async function enrichWithWorkersAi(
   }
 
   return null;
+}
+
+/**
+ * Transcribes an uploaded call recording or WhatsApp voice note using OpenAI Whisper.
+ */
+export async function transcribeAudioWithOpenAi(
+  env: Env,
+  audioFile: File,
+): Promise<{ text: string; model: string } | null> {
+  if (!env.OPENAI_API_KEY) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
+
+  try {
+    const form = new FormData();
+    form.append('file', audioFile, audioFile.name || 'voice-note.webm');
+    form.append('model', 'whisper-1');
+    form.append('language', 'en');
+
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      },
+      body: form,
+    });
+
+    if (!res.ok) return null;
+    const data = (await res.json()) as { text?: string };
+    const text = typeof data.text === 'string' ? data.text.trim() : '';
+    if (!text) return null;
+    return { text, model: 'openai/whisper-1' };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }

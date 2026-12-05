@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BadgeCheck,
   Check,
   CheckCircle2,
   Copy,
@@ -15,6 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { CoolingOffTimer } from './CoolingOffTimer';
 import type { AnalysisResult, FamilyVerificationRecord } from '../types';
 
 interface Props {
@@ -119,6 +121,15 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     utterance.onerror = () => setSpeaking(false);
     window.speechSynthesis.cancel();
     setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function speakSingleScript(scriptText: string) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    setSpeaking(false);
+    const utterance = new SpeechSynthesisUtterance(scriptText);
+    utterance.rate = 0.92;
     window.speechSynthesis.speak(utterance);
   }
 
@@ -255,6 +266,9 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       </div>
 
+      {/* 60-Second Cooling-Off Shield Timer */}
+      <CoolingOffTimer checkId={result.checkId} riskLevel={result.riskLevel} />
+
       {/* What To Do Right Now + Official Reality Check */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -285,23 +299,33 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
               {result.sayThisScripts.map((script, idx) => (
                 <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <p className="text-sm font-semibold leading-relaxed text-slate-900">"{script}"</p>
-                  <button
-                    type="button"
-                    onClick={() => copyScript(idx, script)}
-                    className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 border border-slate-200 hover:bg-slate-100"
-                  >
-                    {copiedScriptIdx === idx ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy Script
-                      </>
-                    )}
-                  </button>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copyScript(idx, script)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 border border-slate-200 hover:bg-slate-100"
+                    >
+                      {copiedScriptIdx === idx ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy Script
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => speakSingleScript(script)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Play Aloud
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -320,6 +344,34 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
           </div>
         </div>
       </div>
+
+      {/* Verified Official Channels vs Scammer Claim */}
+      {result.officialMatches && result.officialMatches.length > 0 && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 shadow-sm">
+          <div className="flex items-center gap-2">
+            <BadgeCheck className="h-5 w-5 text-emerald-700" />
+            <h3 className="text-lg font-bold text-slate-900">
+              Verified Official Channels (Always Check Here Instead)
+            </h3>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {result.officialMatches.map((item, idx) => (
+              <div key={idx} className="rounded-xl border border-emerald-200 bg-white p-4">
+                <p className="text-sm font-extrabold text-slate-900">{item.entity}</p>
+                <p className="mt-1.5 text-xs text-slate-600">
+                  Official Website:{' '}
+                  <span className="font-bold text-emerald-700">{item.officialDomain}</span>
+                </p>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Official Helpline:{' '}
+                  <span className="font-bold text-slate-900">{item.officialHelpline}</span>
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-slate-700">{item.verificationRule}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Psychological Hook Breakdown & Screenshot OCR (Hidden in Parent Simple Mode) */}
       {!simpleMode && (result.extractedText || (result.imageFindings && result.imageFindings.length > 0)) && (

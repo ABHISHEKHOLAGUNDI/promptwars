@@ -2,6 +2,7 @@ import type {
   AnalyzeMode,
   HelplineItem,
   HookTacticId,
+  OfficialReference,
   RiskLevel,
   TacticScore,
   UrlInspection,
@@ -472,7 +473,96 @@ export interface ForensicDraft {
   sayThisScripts: string[];
   tactics: TacticScore[];
   urlInspections: UrlInspection[];
+  officialMatches: OfficialReference[];
   helplines: HelplineItem[];
+}
+
+const OFFICIAL_REFERENCES: { pattern: RegExp; ref: OfficialReference }[] = [
+  {
+    pattern: /\b(sbi|yono|state bank)\b/i,
+    ref: {
+      entity: 'State Bank of India (SBI)',
+      officialDomain: 'sbi.co.in / onlinesbi.sbi',
+      officialHelpline: '1800 1234 / 1800 2100',
+      verificationRule: 'SBI never sends .xyz/.top KYC links or asks for OTP/PAN via WhatsApp.',
+    },
+  },
+  {
+    pattern: /\b(hdfc)\b/i,
+    ref: {
+      entity: 'HDFC Bank',
+      officialDomain: 'hdfcbank.com',
+      officialHelpline: '1800 1600 / 1800 2600',
+      verificationRule: 'Only update KYC inside the official HDFC MobileBanking app or branch.',
+    },
+  },
+  {
+    pattern: /\b(icici)\b/i,
+    ref: {
+      entity: 'ICICI Bank',
+      officialDomain: 'icicibank.com',
+      officialHelpline: '1800 1080',
+      verificationRule: 'ICICI never asks you to install AnyDesk/TeamViewer or click third-party KYC links.',
+    },
+  },
+  {
+    pattern: /\b(axis\s*bank)\b/i,
+    ref: {
+      entity: 'Axis Bank',
+      officialDomain: 'axisbank.com',
+      officialHelpline: '1860 419 5555',
+      verificationRule: 'Ignore SMS links threatening immediate Axis account suspension.',
+    },
+  },
+  {
+    pattern: /\b(paytm|phonepe|gpay|google pay|upi)\b/i,
+    ref: {
+      entity: 'UPI / Digital Payments (NPCI)',
+      officialDomain: 'npci.org.in',
+      officialHelpline: '1930 (Fraud) / 14440 (DigiSaathi)',
+      verificationRule: 'You NEVER enter a UPI PIN or scan a QR code to RECEIVE money.',
+    },
+  },
+  {
+    pattern: /\b(cbi|digital arrest|cyber\s*(crime|cell)|police|narcotics|ncb|enforcement directorate|rbi|reserve bank)\b/i,
+    ref: {
+      entity: 'Police / CBI / RBI / Govt Agencies',
+      officialDomain: 'cybercrime.gov.in / rbi.org.in',
+      officialHelpline: '1930 / 112',
+      verificationRule: 'Digital Arrest does NOT exist in Indian law. Police & RBI never hold video-call trials or "safe accounts".',
+    },
+  },
+  {
+    pattern: /\b(trai|sim\s*block|telecom|aadhaar|uidai)\b/i,
+    ref: {
+      entity: 'TRAI / DoT / UIDAI (Aadhaar)',
+      officialDomain: 'sancharsaathi.gov.in / uidai.gov.in',
+      officialHelpline: '1947 (UIDAI) / 1930 (Fraud)',
+      verificationRule: 'TRAI never disconnects numbers via automated calls or asks for Aadhaar verification transfers.',
+    },
+  },
+  {
+    pattern: /\b(fedex|dhl|bluedart|india post|customs|parcel)\b/i,
+    ref: {
+      entity: 'Courier & India Post / Customs',
+      officialDomain: 'indiapost.gov.in / fedex.com',
+      officialHelpline: '1800 266 6868 (India Post)',
+      verificationRule: 'Couriers never transfer calls to "Narcotics/CBI" or demand Aadhaar/UPI clearance fees on WhatsApp.',
+    },
+  },
+];
+
+function detectOfficialReferences(text: string): OfficialReference[] {
+  const seen = new Set<string>();
+  const matches: OfficialReference[] = [];
+  for (const item of OFFICIAL_REFERENCES) {
+    if (item.pattern.test(text) && !seen.has(item.ref.entity)) {
+      seen.add(item.ref.entity);
+      matches.push(item.ref);
+      if (matches.length >= 3) break;
+    }
+  }
+  return matches;
 }
 
 export async function runForensicAnalysis(
@@ -583,6 +673,7 @@ export async function runForensicAnalysis(
     sayThisScripts: playbook.sayThisScripts,
     tactics,
     urlInspections,
+    officialMatches: detectOfficialReferences(combinedText),
     helplines: [...DEFAULT_HELPLINES, ...(playbook.extraHelplines ?? [])],
   };
 }

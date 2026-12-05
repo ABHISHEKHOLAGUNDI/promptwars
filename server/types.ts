@@ -38,6 +38,13 @@ export interface HelplineItem {
   note: string;
 }
 
+export interface OfficialReference {
+  entity: string;
+  officialDomain: string;
+  officialHelpline: string;
+  verificationRule: string;
+}
+
 export interface AnalysisResult {
   checkId: string;
   mode: AnalyzeMode;
@@ -52,6 +59,7 @@ export interface AnalysisResult {
   sayThisScripts: string[];
   tactics: TacticScore[];
   urlInspections: UrlInspection[];
+  officialMatches: OfficialReference[];
   helplines: HelplineItem[];
   aiPowered: boolean;
   aiModel: string | null;
