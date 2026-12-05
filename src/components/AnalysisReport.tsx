@@ -355,6 +355,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
             {result.riskLevel !== 'LIKELY_SAFE' && (
               <button
                 type="button"
+                aria-pressed={deterrentSpeaking}
                 onClick={toggleSpeakerphoneDeterrent}
                 className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold shadow-sm transition ${
                   deterrentSpeaking
@@ -374,6 +375,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
             )}
             <button
               type="button"
+              aria-pressed={speaking}
               onClick={toggleSpeak}
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm border border-slate-200 hover:bg-slate-100 transition"
             >

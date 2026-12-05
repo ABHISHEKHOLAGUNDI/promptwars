@@ -209,8 +209,8 @@ export const THREAT_DATASET: ThreatSignature[] = [
     minScore: 82,
     maxScore: 98,
     title: 'Cloned Voice Relative / Friend Calling From New Number',
-    keywords: ['papa', 'mom', 'dad', 'beta', 'phone broken', 'new number', 'friend phone', 'accident', 'hospital', 'bail', 'urgent upi'],
-    phrases: ['phone is broken', 'calling from a friend', 'dont tell mom', 'dont tell dad', 'need urgent money'],
+    keywords: ['papa', 'mom', 'dad', 'beta', 'phone broken', 'phone broke', 'new number', 'friend number', 'accident', 'hospital', 'bail', 'urgent upi'],
+    phrases: ['phone is broken', 'phone broke', 'calling from a friend', 'calling from friend', 'dont tell mom', 'dont tell dad', 'need urgent money'],
     guidance: 'Hang up, ask for your pre-agreed Family Safe-Word, and call your relative directly on their saved phone number.',
   },
   {
@@ -354,7 +354,7 @@ export const THREAT_DATASET: ThreatSignature[] = [
 ];
 
 function tokenize(text: string): Set<string> {
-  const cleaned = text.toLowerCase().replace(/[^a-z0-9*.\s₹/-]/g, ' ');
+  const cleaned = text.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9*.\s₹/-]/g, ' ');
   return new Set(cleaned.split(/\s+/).filter((t) => t.length >= 2));
 }
 
@@ -368,7 +368,7 @@ export interface RetrievedThreatMatch {
  * Retrieves top matching threat signatures from the curated dataset via weighted keyword & phrase scoring.
  */
 export function retrieveThreatSignatures(text: string, limit = 3): RetrievedThreatMatch[] {
-  const lower = text.toLowerCase();
+  const lower = text.toLowerCase().replace(/['’]/g, '');
   const tokens = tokenize(text);
   const scored: RetrievedThreatMatch[] = [];
 

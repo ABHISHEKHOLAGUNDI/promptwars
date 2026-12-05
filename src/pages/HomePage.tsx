@@ -361,6 +361,7 @@ export function HomePage() {
             </button>
             <button
               type="button"
+              aria-pressed={simpleMode}
               onClick={() => setSimpleMode((prev) => !prev)}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
                 simpleMode
@@ -373,6 +374,7 @@ export function HomePage() {
             </button>
             <button
               type="button"
+              aria-pressed={showSimulator}
               onClick={() => setShowSimulator((s) => !s)}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition ${
                 showSimulator

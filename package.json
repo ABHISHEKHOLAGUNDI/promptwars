@@ -10,6 +10,7 @@
     "worker:dev": "wrangler dev server/index.ts --port 8787",
     "worker:build": "wrangler deploy --dry-run",
     "db:migrate:local": "wrangler d1 execute fraud-shield-db --local --file=./drizzle/migrations/0000_initial.sql",
+    "test": "esbuild tests/forensics.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/forensics.test.mjs && node --test .wrangler/forensics.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

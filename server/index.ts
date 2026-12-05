@@ -11,6 +11,13 @@ import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from '.
 
 const app = new Hono<{ Bindings: Env }>();
 
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+});
+
 const analyzeSchema = z
   .object({
     text: z.string().trim().max(4000).optional().default(''),

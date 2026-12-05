@@ -60,7 +60,7 @@ const TACTIC_RULES: TacticRule[] = [
     patterns: [
       { regex: /\b(safe account|escrow account|rbi\s*verification|security deposit|refundable deposit|processing fee|registration fee|clearance fee|customs duty|release fee)\b/gi, tag: 'Fake verification / clearance fee' },
       { regex: /\b(share\s*(your\s*)?(otp|pin|cvv|mpin)|send\s*(money|rs\.?|inr|₹)|transfer\s*(money|funds|rs\.?|inr|₹)|pay\s*\*?(rs\.?|inr|₹)\s*[\d,.]+|via\s*upi|upi\s*pin|scan(?:ning)?\s*(the\s*)?qr\s*(code)?)\b/gi, tag: 'Payment / UPI / QR / PIN demand' },
-      { regex: /\b(anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(your\s*)?screen|download\s*(this\s*)?(app|apk)|\.apk|\*401\*|\*\*21\*|\*21\*)\b/gi, tag: 'Remote-access / APK / call-forwarding trap' },
+      { regex: /(?:anydesk|teamviewer|quicksupport|rustdesk|screen\s*share|share\s*(?:your\s*)?screen|download\s*(?:this\s*)?(?:app|apk)|[a-z0-9_-]+\.apk\b|\.apk\b|\*401\*|\*\*21\*|\*21\*)/gi, tag: 'Remote-access / APK / call-forwarding trap' },
       { regex: /\b(prepaid task|like and subscribe|telegram\s*(task|group|channel)|guaranteed\s*(return|profit)|double\s*(your\s*)?money|part[- ]time\s*(job|earning)\s*rs\.?\s*\d+|upper circuit|block deal|withdrawal tax|reward points|scratch card|lucky draw|paise bhejo)\b/gi, tag: 'Task / investment / reward fee trap' },
     ],
   },
@@ -70,7 +70,7 @@ const TACTIC_RULES: TacticRule[] = [
     description: 'Mimics a loved one in trouble using a new number or urgent plea.',
     weight: 22,
     patterns: [
-      { regex: /\b(my\s*(phone|number)\s*(is\s*)?(broken|lost|changed)|calling from\s*(a\s*)?(new|friend's|hospital|police)\s*number|voice\s*sounds?\s*different)\b/gi, tag: 'New number / voice excuse' },
+      { regex: /\b(my\s*(phone|number)\s*(is\s*)?(broke|broken|lost|changed)|calling from\s*(a\s*)?(new|friend's|friend|hospital|police)\s*number|voice\s*sounds?\s*different)\b/gi, tag: 'New number / voice excuse' },
       { regex: /\b(in\s*(the\s*)?(hospital|accident|jail|police station|trouble)|need\s*(urgent\s*)?(money|cash|help)|don't tell\s*(mom|dad|papa|mummy|parents))\b/gi, tag: 'Emergency + secrecy plea' },
       { regex: /\b(mom|dad|uncle|aunty|beta|bhai|sister).{0,45}\b(urgent|transfer|upi|send\s*money|accident|arrested)\b/gi, tag: 'Family emergency money plea' },
     ],
@@ -705,7 +705,16 @@ export async function runForensicAnalysis(
       ? Math.round(topRag.similarity * 38)
       : 0;
 
-  let riskScore = Math.min(99, tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag + codQrTrapFlag + ragBoost);
+  const apkMalwareFlag = /(?:[a-z0-9_-]+\.apk\b|\.apk\b|\*401\*|\*\*21\*|\*21\*)/i.test(combinedText) ? 55 : 0;
+  const utilityTrapFlag =
+    /\b(bescom|msedcl|tata power|electricity|power\s*cut|fastag)\b/i.test(combinedText) && hasPersonalPhoneContact
+      ? 25
+      : 0;
+
+  let riskScore = Math.min(
+    99,
+    tacticPoints + multiTacticBonus + maxUrlRisk + upiCollectFlag + codQrTrapFlag + apkMalwareFlag + utilityTrapFlag + ragBoost,
+  );
   if (
     hasAntiFraudDisclaimer ||
     isLegitRideOrDeliveryOtp ||

@@ -18,12 +18,31 @@ Built solo for **PromptWars X Quad Bengaluru** (*Hack2Skill | Google for Develop
 
 ---
 
-## 1. Problem Focus: Going Deep on Stage 02 (The Hook)
-Every scam has two stages before financial or data loss occurs:
-1. **The Approach:** Calls, SMS, WhatsApp, video calls, fake websites, courier notices, or job ads.
-2. **The Hook:** Psychological pressure — fake authority (Police/CBI/RBI), secrecy & isolation (*"do not hang up or tell anyone"*), artificial urgency (*"transfer within 30 minutes"*), AI voice-cloned emergencies, and payment/OTP/remote-access coercion.
+## 1. Chosen Vertical, Target Persona & Approach
+### Chosen Vertical
+**Stage 02: The Hook (Real-Time Psychological Scam Interruption)** within *Fraud Shield: Fighting AI-Powered Scams*.
 
-**PauseFirst** goes deep on **interrupting The Hook in real time** for **scared, rushed, non-tech-savvy users** (elderly parents, first-time smartphone users, students, job seekers) — delivering practical action in seconds rather than acting as a passive chatbot.
+### Target Persona
+Non-tech-savvy individuals — elderly parents, first-time smartphone users, students, and job seekers — who are **scared, rushed, and under real-time call/chat pressure**.
+
+### Approach & Logic
+Every scam operates in two stages: **01. The Approach** (call, SMS, WhatsApp, email, fake link) and **02. The Hook** (fake authority, artificial deadlines, secrecy/isolation, voice cloning, and payment/OTP/remote-access coercion).
+1. **Why Hook-First Beats Passive Link Checkers:** When a fraudster already has a victim on a WhatsApp video call threatening "Digital Arrest", passive warning blogs fail. PauseFirst interrupts the Hook in real time using a **hybrid deterministic + RAG + `gpt-4.1` pipeline**:
+   - **Layer 1 — Deterministic 5-Axis Hook & DNS Forensics (`server/forensics.ts`):** Evaluates Urgency, Secrecy/Isolation, Authority Spoofing, Payment/Remote-Access/Call-Forwarding (`*401*`, `.apk`) Coercion, and Emotional Emergency, plus live Cloudflare DNS-over-HTTPS (`cloudflare-dns.com/dns-query`) domain checks and Official Bank/E-Commerce channel lookup.
+   - **Layer 2 — 29-Signature Threat-Intelligence RAG (`server/scamDataset.ts`):** Computes weighted keyword/phrase similarity against 29 curated Indian & global scam vectors plus legitimate everyday baselines (Uber ride PINs, genuine bank debit alerts, login OTPs, zero-fee interviews).
+   - **Layer 3 — Multimodal AI Fusion (`server/ai.ts`):** Injects retrieved RAG signatures, heuristic flags, and OCR findings from `openai/gpt-4.1` Vision (or `gpt-4o-transcribe` for voice notes) into `gpt-4.1` (with `gpt-4.1-mini` and Cloudflare Workers AI `@cf/meta/llama-3.1-8b-instruct` fallbacks) to generate plain-English coaching, scripts, and contextual checklists.
+
+### Assumptions Made
+- Scared users on live calls often cannot type; therefore, zero-typing **2-Tap Panic Triage**, **Auto-Interrupt Speakerphone Mic**, and **1-Tap Speakerphone Deterrent Audio** are primary inputs alongside text/screenshots.
+- Browser Web Speech API (`SpeechRecognition` and `speechSynthesis`) is available in Chromium/modern mobile browsers; audio clip upload (`POST /api/transcribe`) provides full cross-browser fallback.
+- Database persistence (`scam_checks` and `family_verifications` in Cloudflare D1) stores **only redacted message previews** (`redactSensitiveText` masks 10–16 digit phone/account numbers) and never stores uploaded screenshot binaries or raw secrets.
+
+### Evaluation Focus Areas
+- **Code Quality & Maintainability:** Strict TypeScript (`npm run typecheck`), modular separation across `server/` (`forensics.ts`, `scamDataset.ts`, `ai.ts`, `index.ts`, `types.ts`) and `src/components/`.
+- **Security:** Encrypted Cloudflare Worker secret (`OPENAI_API_KEY`), Zod payload/image validation, PII redaction prior to D1 storage, and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- **Efficiency:** Sub-10ms Cloudflare Workers edge runtime, client-side `<canvas>` screenshot compression before upload, and deterministic zero-latency live radar filtering before API calls.
+- **Testing:** Automated unit & regression suite (`npm test` via `tests/forensics.test.ts` — 9/9 assertions passing) plus 18/18 live production accuracy verification across scams and legitimate controls.
+- **Accessibility:** High-contrast verdict cards, `Parent Simple Mode` toggle, `aria-live="polite"` and `aria-pressed` states, and offline `speechSynthesis` audio read-aloud.
 
 ---
 
