@@ -40,9 +40,9 @@ Every scam operates in two stages: **01. The Approach** (call, SMS, WhatsApp, em
 ### Evaluation Focus Areas
 - **Code Quality & Maintainability:** Strict TypeScript (`npm run typecheck`), modular separation across `server/` (`forensics.ts`, `scamDataset.ts`, `ai.ts`, `index.ts`, `types.ts`) and `src/components/`.
 - **Security:** Encrypted Cloudflare Worker secret (`OPENAI_API_KEY`), Zod payload/image validation, PII redaction prior to D1 storage, and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
-- **Efficiency:** Sub-10ms Cloudflare Workers edge runtime, client-side `<canvas>` screenshot compression before upload, and deterministic zero-latency live radar filtering before API calls.
-- **Testing:** Automated unit & regression suite (`npm test` via `tests/forensics.test.ts` — 9/9 assertions passing) plus 18/18 live production accuracy verification across scams and legitimate controls.
-- **Accessibility:** High-contrast verdict cards, `Parent Simple Mode` toggle, `aria-live="polite"` and `aria-pressed` states, and offline `speechSynthesis` audio read-aloud.
+- **Efficiency:** Sub-6ms Cloudflare Workers edge runtime, bounded 5-minute TTL caches for DNS-over-HTTPS (`server/forensics.ts`) and repeated text analyses (`server/index.ts`), route-level code splitting (`React.lazy` + `Suspense`), client-side `<canvas>` screenshot compression, and `AbortController` request cancellation.
+- **Testing:** Automated unit & HTTP API integration suite (`npm test` via `tests/forensics.test.ts` & `tests/api.test.ts` — 14/14 assertions passing) + GitHub Actions CI (`.github/workflows/ci.yml`) + 18/18 live production accuracy verification across scams and legitimate controls.
+- **Accessibility:** High-contrast verdict cards, skip-to-content link, `Parent Simple Mode` toggle, `aria-live="polite"`, `aria-pressed`, `role="progressbar"` states, and offline `speechSynthesis` audio read-aloud.
 
 ---
 

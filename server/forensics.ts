@@ -311,12 +311,22 @@ function extractCandidateUrls(text: string, explicitUrl?: string): string[] {
   return Array.from(found).slice(0, 4);
 }
 
+const DNS_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_DNS_CACHE_ENTRIES = 200;
+const dnsCache = new Map<string, { status: UrlInspection['dnsStatus']; records: string[]; expiresAt: number }>();
+
 async function queryCloudflareDns(hostname: string): Promise<{
   status: UrlInspection['dnsStatus'];
   records: string[];
 }> {
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)) {
     return { status: 'resolved', records: [hostname] };
+  }
+
+  const now = Date.now();
+  const cached = dnsCache.get(hostname);
+  if (cached && cached.expiresAt > now) {
+    return { status: cached.status, records: cached.records };
   }
 
   const controller = new AbortController();
@@ -342,10 +352,17 @@ async function queryCloudflareDns(hostname: string): Promise<{
       .filter((val): val is string => Boolean(val))
       .slice(0, 3);
 
-    if (data.Status === 0 && records.length > 0) {
-      return { status: 'resolved', records };
+    const result: { status: UrlInspection['dnsStatus']; records: string[] } =
+      data.Status === 0 && records.length > 0
+        ? { status: 'resolved', records }
+        : { status: 'nxdomain_or_unregistered', records: [] };
+
+    if (dnsCache.size >= MAX_DNS_CACHE_ENTRIES) {
+      const oldestKey = dnsCache.keys().next().value;
+      if (oldestKey) dnsCache.delete(oldestKey);
     }
-    return { status: 'nxdomain_or_unregistered', records: [] };
+    dnsCache.set(hostname, { ...result, expiresAt: now + DNS_CACHE_TTL_MS });
+    return result;
   } catch {
     return { status: 'lookup_skipped', records: [] };
   } finally {
@@ -408,7 +425,9 @@ export async function inspectUrls(text: string, explicitUrl?: string): Promise<U
         riskPoints += 10;
       }
 
-      const dns = await queryCloudflareDns(hostname);
+      const dns = allowlisted
+        ? { status: 'lookup_skipped' as const, records: [] }
+        : await queryCloudflareDns(hostname);
       if (dns.status === 'nxdomain_or_unregistered' && !allowlisted) {
         riskFlags.push('Domain did not resolve to active DNS A-records');
       }

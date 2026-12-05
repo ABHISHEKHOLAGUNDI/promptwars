@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BadgeCheck,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -13,15 +12,15 @@ import {
   MessageCircleReply,
   PhoneCall,
   Send,
-  Share2,
   ShieldAlert,
   ShieldCheck,
-  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { CoolingOffTimer } from './CoolingOffTimer';
-import type { AnalysisResult, FamilyVerificationRecord } from '../types';
+import { FamilyCheckInCard } from './FamilyCheckInCard';
+import { HookAnatomyMeter } from './HookAnatomyMeter';
+import type { AnalysisResult } from '../types';
 
 interface Props {
   result: AnalysisResult;
@@ -29,6 +28,10 @@ interface Props {
   onFamilyCreated?: () => void;
 }
 
+/**
+ * Displays the real-time scam verdict, cooling-off timer, Stage 02 hook meter,
+ * play-aloud deterrent scripts, official bank/agency channels, and family verification.
+ */
 export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: Props) {
   const [copiedScriptIdx, setCopiedScriptIdx] = useState<number | null>(null);
   const [copiedComplaint, setCopiedComplaint] = useState(false);
@@ -37,7 +40,6 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
   const [speaking, setSpeaking] = useState(false);
   const [deterrentSpeaking, setDeterrentSpeaking] = useState(false);
 
-  // Live follow-up scammer rebuttal coach state
   const [followUpInput, setFollowUpInput] = useState('');
   const [rebuttalLoading, setRebuttalLoading] = useState(false);
   const [rebuttal, setRebuttal] = useState<{
@@ -46,19 +48,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     nextAction: string;
   } | null>(null);
 
-  // Family co-pilot check-in state
-  const [userLabel, setUserLabel] = useState('Mom / Dad');
-  const [claimedIdentity, setClaimedIdentity] = useState(result.scamCategory);
-  const [safeWordHint, setSafeWordHint] = useState('');
-  const [creatingCheck, setCreatingCheck] = useState(false);
-  const [familyError, setFamilyError] = useState<string | null>(null);
-  const [familyRecord, setFamilyRecord] = useState<FamilyVerificationRecord | null>(null);
-  const [copiedFamilyLink, setCopiedFamilyLink] = useState(false);
-
   useEffect(() => {
-    setClaimedIdentity(result.scamCategory);
-    setFamilyRecord(null);
-    setFamilyError(null);
     setCheckedSteps({});
     setRebuttal(null);
     setFollowUpInput('');
@@ -67,26 +57,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
       setSpeaking(false);
       setDeterrentSpeaking(false);
     }
-  }, [result.checkId, result.scamCategory]);
-
-  // Poll live status once a family check-in is active and pending
-  useEffect(() => {
-    if (!familyRecord || familyRecord.status !== 'pending') return;
-    const timer = window.setInterval(async () => {
-      try {
-        const res = await fetch(`/api/family-checks/${familyRecord.id}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { record?: FamilyVerificationRecord };
-        if (data.record) {
-          setFamilyRecord(data.record);
-        }
-      } catch {
-        // Silent retry on transient network error
-      }
-    }, 4000);
-
-    return () => window.clearInterval(timer);
-  }, [familyRecord]);
+  }, [result.checkId]);
 
   const theme =
     result.riskLevel === 'HIGH_RISK'
@@ -169,6 +140,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     setSpeaking(false);
+    setDeterrentSpeaking(false);
     const utterance = new SpeechSynthesisUtterance(scriptText);
     utterance.rate = 0.92;
     window.speechSynthesis.speak(utterance);
@@ -180,7 +152,31 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
       setCopiedScriptIdx(idx);
       setTimeout(() => setCopiedScriptIdx(null), 2000);
     } catch {
-      // Ignore clipboard permission failure
+      // Ignore clipboard failure when permission is denied
+    }
+  }
+
+  async function copyComplaintDraft() {
+    const urls = result.urlInspections.map((u) => u.url).join(', ') || 'None';
+    const draft = [
+      'PAUSEFIRST AI — CYBERCRIME INCIDENT SUMMARY (1930 / cybercrime.gov.in)',
+      `Check ID: ${result.checkId}`,
+      `Timestamp (UTC): ${result.analyzedAt}`,
+      `Suspected Scam Category: ${result.scamCategory}`,
+      `Risk Score: ${result.riskScore}/100 (${result.riskLevel})`,
+      `Suspect URLs: ${urls}`,
+      `Key Red Flags:\n- ${result.whyItIsATrap.join('\n- ')}`,
+      result.extractedText ? `Extracted Screenshot Text:\n${result.extractedText.slice(0, 600)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopiedComplaint(true);
+      setTimeout(() => setCopiedComplaint(false), 2500);
+    } catch {
+      // Ignore clipboard failure when permission is denied
     }
   }
 
@@ -207,113 +203,13 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
       };
       setRebuttal(data);
     } catch {
-      // Silent ignore
+      // Non-fatal network error
     } finally {
       setRebuttalLoading(false);
     }
   }
 
-  async function handleCreateFamilyCheck() {
-    setCreatingCheck(true);
-    setFamilyError(null);
-    try {
-      const res = await fetch('/api/family-checks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userLabel: userLabel.trim() || 'Family Member',
-          claimedIdentity: claimedIdentity.trim() || result.scamCategory,
-          scamCategory: result.scamCategory,
-          riskScore: result.riskScore,
-          riskLevel: result.riskLevel,
-          safeWordHint: safeWordHint.trim() || undefined,
-          summary: result.calmSummary,
-          redFlags: result.whyItIsATrap.slice(0, 5),
-        }),
-      });
-      const data = (await res.json()) as {
-        record?: FamilyVerificationRecord;
-        error?: string;
-      };
-      if (!res.ok || !data.record) {
-        throw new Error(data.error ?? 'Could not create family check-in.');
-      }
-      setFamilyRecord(data.record);
-      onFamilyCreated?.();
-    } catch (err) {
-      setFamilyError(err instanceof Error ? err.message : 'Unable to create family check-in.');
-    } finally {
-      setCreatingCheck(false);
-    }
-  }
-
-  async function copyComplaintDraft() {
-    const urls = result.urlInspections.map((u) => u.url).join(', ') || 'None';
-    const draft = [
-      'PAUSEFIRST AI — CYBERCRIME INCIDENT SUMMARY (1930 / cybercrime.gov.in)',
-      `Check ID: ${result.checkId}`,
-      `Timestamp (UTC): ${result.analyzedAt}`,
-      `Suspected Scam Category: ${result.scamCategory}`,
-      `Risk Score: ${result.riskScore}/100 (${result.riskLevel})`,
-      `Suspect URLs: ${urls}`,
-      `Key Red Flags:\n- ${result.whyItIsATrap.join('\n- ')}`,
-      result.extractedText ? `Extracted Screenshot Text:\n${result.extractedText.slice(0, 600)}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    try {
-      await navigator.clipboard.writeText(draft);
-      setCopiedComplaint(true);
-      setTimeout(() => setCopiedComplaint(false), 2500);
-    } catch {
-      // Ignore clipboard failure
-    }
-  }
-
-  const verifyUrl = familyRecord
-    ? `${window.location.origin}/verify/${familyRecord.id}`
-    : '';
-
-  const whatsappShareHref = familyRecord
-    ? `https://wa.me/?text=${encodeURIComponent(
-        `PauseFirst Scam Check: ${familyRecord.userLabel} is checking a ${familyRecord.scamCategory} (${familyRecord.riskScore}/100 risk). Please verify here right now: ${verifyUrl}`,
-      )}`
-    : '#';
-
   const activeTactics = result.tactics.filter((t) => t.score > 0);
-  const tacticMap = new Map(result.tactics.map((t) => [t.id, t]));
-  const authorityTactic = tacticMap.get('authority');
-  const urgencyTactic = tacticMap.get('urgency');
-  const secrecyTactic = tacticMap.get('secrecy');
-  const emotionalTactic = tacticMap.get('emotional');
-  const coercionTactic = tacticMap.get('coercion');
-
-  const hookAnatomyBars = [
-    {
-      label: 'Authority Impersonation',
-      example: authorityTactic?.matches[0] ?? 'e.g., CBI / Bank / TRAI / Meesho',
-      score: authorityTactic?.score ?? 0,
-    },
-    {
-      label: 'Artificial Urgency',
-      example: urgencyTactic?.matches[0] ?? 'e.g., "30 minutes", "Immediate arrest"',
-      score: urgencyTactic?.score ?? 0,
-    },
-    {
-      label: 'Isolation / Secrecy',
-      example:
-        secrecyTactic?.matches[0] ??
-        emotionalTactic?.matches[0] ??
-        'e.g., "Don\'t tell family", "Stay on line"',
-      score: Math.max(secrecyTactic?.score ?? 0, emotionalTactic?.score ?? 0),
-    },
-    {
-      label: 'Asset Extraction',
-      example: coercionTactic?.matches[0] ?? 'e.g., UPI QR, OTP, AnyDesk, *401*',
-      score: coercionTactic?.score ?? 0,
-    },
-  ];
 
   return (
     <section className="space-y-6" aria-live="polite">
@@ -322,7 +218,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
             <div className={`rounded-xl p-3 ${theme.badge} shrink-0`}>
-              <VerdictIcon className="h-7 w-7" />
+              <VerdictIcon className="h-7 w-7" aria-hidden="true" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -358,19 +254,11 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                 aria-pressed={deterrentSpeaking}
                 onClick={toggleSpeakerphoneDeterrent}
                 className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold shadow-sm transition ${
-                  deterrentSpeaking
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-rose-600 text-white hover:bg-rose-700'
+                  deterrentSpeaking ? 'bg-slate-900 text-white' : 'bg-rose-600 text-white hover:bg-rose-700'
                 }`}
               >
-                {deterrentSpeaking ? (
-                  <VolumeX className="h-4 w-4 text-rose-300" />
-                ) : (
-                  <Volume2 className="h-4 w-4" />
-                )}
-                {deterrentSpeaking
-                  ? 'Stop Deterrent Voice'
-                  : 'Play Shield Voice on Speakerphone'}
+                {deterrentSpeaking ? <VolumeX className="h-4 w-4 text-rose-300" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
+                {deterrentSpeaking ? 'Stop Deterrent Voice' : 'Play Shield Voice on Speakerphone'}
               </button>
             )}
             <button
@@ -379,13 +267,12 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
               onClick={toggleSpeak}
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-sm border border-slate-200 hover:bg-slate-100 transition"
             >
-              {speaking ? <VolumeX className="h-4 w-4 text-rose-600" /> : <Volume2 className="h-4 w-4 text-indigo-600" />}
+              {speaking ? <VolumeX className="h-4 w-4 text-rose-600" aria-hidden="true" /> : <Volume2 className="h-4 w-4 text-indigo-600" aria-hidden="true" />}
               {speaking ? 'Stop Voice' : 'Listen Calmly'}
             </button>
           </div>
         </div>
 
-        {/* Risk Meter Bar */}
         <div className="mt-5">
           <div className="h-3 w-full overflow-hidden rounded-full bg-white/80 border border-slate-200">
             <div
@@ -396,59 +283,11 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       </div>
 
-      {/* 60-Second Cooling-Off Shield Timer */}
       <CoolingOffTimer checkId={result.checkId} riskLevel={result.riskLevel} />
 
-      {/* Stage 02: Visual Hook Anatomy Meter */}
-      {!simpleMode && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-800">
-                Stage 02: Psychological &ldquo;Hook&rdquo; Anatomy
-              </h3>
-              <p className="text-xs text-slate-500">
-                Real-time breakdown of the 4 manipulation levers scammers use before money or data is lost.
-              </p>
-            </div>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
-              {hookAnatomyBars.filter((b) => b.score > 0).length} / 4 levers active
-            </span>
-          </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {hookAnatomyBars.map((bar) => {
-              const active = bar.score > 0;
-              return (
-                <div key={bar.label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">{bar.label}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
-                        active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {bar.score}%
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                    <div
-                      className={`h-full transition-all duration-500 ${
-                        active ? 'bg-rose-600' : 'bg-emerald-500/40'
-                      }`}
-                      style={{ width: `${active ? Math.max(12, bar.score) : 4}%` }}
-                    />
-                  </div>
-                  <p className="mt-1.5 truncate text-[11px] text-slate-600" title={bar.example}>
-                    {bar.example}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {!simpleMode && <HookAnatomyMeter tactics={result.tactics} />}
 
-      {/* What To Do Right Now + Official Reality Check */}
+      {/* What To Do Right Now + Say This Exact Script */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="text-lg font-bold text-slate-900">What To Do Right Now</h3>
@@ -480,9 +319,8 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                     <button
                       key={idx}
                       type="button"
-                      onClick={() =>
-                        setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                      }
+                      aria-pressed={done}
+                      onClick={() => setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }))}
                       className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
                         done
                           ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
@@ -491,12 +329,10 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                     >
                       <span
                         className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                          done
-                            ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-slate-300 bg-white'
+                          done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white'
                         }`}
                       >
-                        {done && <Check className="h-3 w-3" />}
+                        {done && <Check className="h-3 w-3" aria-hidden="true" />}
                       </span>
                       <span>{item}</span>
                     </button>
@@ -507,7 +343,6 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
           )}
         </div>
 
-        {/* Say This Exact Reply + Red Flags */}
         <div className="space-y-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h3 className="text-lg font-bold text-slate-900">Say or Reply With This Exact Script</h3>
@@ -515,7 +350,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
             <div className="mt-4 space-y-3">
               {result.sayThisScripts.map((script, idx) => (
                 <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="text-sm font-semibold leading-relaxed text-slate-900">"{script}"</p>
+                  <p className="text-sm font-semibold leading-relaxed text-slate-900">&ldquo;{script}&rdquo;</p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -524,12 +359,12 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                     >
                       {copiedScriptIdx === idx ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                           Copied
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5" />
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           Copy Script
                         </>
                       )}
@@ -539,7 +374,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                       onClick={() => speakSingleScript(script)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
                     >
-                      <Volume2 className="h-3.5 w-3.5" />
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                       Play Aloud
                     </button>
                   </div>
@@ -568,12 +403,12 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       </div>
 
-      {/* Live Follow-Up Rebuttal Coach (Active during ongoing high-risk/suspicious call) */}
+      {/* Live Follow-Up Rebuttal Coach */}
       {result.riskLevel !== 'LIKELY_SAFE' && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-6 shadow-sm space-y-4">
           <div className="flex items-start gap-3">
             <div className="rounded-xl bg-rose-600 p-2.5 text-white shrink-0">
-              <MessageCircleReply className="h-5 w-5" />
+              <MessageCircleReply className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h3 className="text-base font-extrabold text-slate-900">
@@ -606,6 +441,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
           <div className="flex gap-2">
             <input
               type="text"
+              aria-label="Enter what the caller just said"
               value={followUpInput}
               onChange={(e) => setFollowUpInput(e.target.value)}
               onKeyDown={(e) => {
@@ -620,7 +456,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
               disabled={rebuttalLoading || followUpInput.trim().length < 2}
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
               {rebuttalLoading ? 'Thinking...' : 'Counter'}
             </button>
           </div>
@@ -637,7 +473,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                   onClick={() => speakSingleScript(rebuttal.sayNow)}
                   className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
                 >
-                  <Volume2 className="h-3.5 w-3.5" />
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Play Aloud
                 </button>
               </div>
@@ -647,11 +483,11 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       )}
 
-      {/* Verified Official Channels vs Scammer Claim */}
+      {/* Verified Official Channels */}
       {result.officialMatches && result.officialMatches.length > 0 && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 shadow-sm">
           <div className="flex items-center gap-2">
-            <BadgeCheck className="h-5 w-5 text-emerald-700" />
+            <BadgeCheck className="h-5 w-5 text-emerald-700" aria-hidden="true" />
             <h3 className="text-lg font-bold text-slate-900">
               Verified Official Channels (Always Check Here Instead)
             </h3>
@@ -661,12 +497,10 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
               <div key={idx} className="rounded-xl border border-emerald-200 bg-white p-4">
                 <p className="text-sm font-extrabold text-slate-900">{item.entity}</p>
                 <p className="mt-1.5 text-xs text-slate-600">
-                  Official Website:{' '}
-                  <span className="font-bold text-emerald-700">{item.officialDomain}</span>
+                  Official Website: <span className="font-bold text-emerald-700">{item.officialDomain}</span>
                 </p>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Official Helpline:{' '}
-                  <span className="font-bold text-slate-900">{item.officialHelpline}</span>
+                  Official Helpline: <span className="font-bold text-slate-900">{item.officialHelpline}</span>
                 </p>
                 <p className="mt-2 text-xs leading-relaxed text-slate-700">{item.verificationRule}</p>
               </div>
@@ -675,11 +509,12 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       )}
 
-      {/* Collapsible Detailed Forensics (Hidden in Parent Simple Mode) */}
+      {/* Collapsible Detailed Forensics */}
       {!simpleMode && (
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
           <button
             type="button"
+            aria-expanded={showForensics}
             onClick={() => setShowForensics((prev) => !prev)}
             className="flex w-full items-center justify-between px-6 py-4 text-left hover:bg-slate-50 transition"
           >
@@ -689,13 +524,13 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                 {result.urlInspections.length > 0 ? ` • ${result.urlInspections.length} link checked` : ''})
               </h3>
               <p className="text-xs text-slate-500">
-                Psychological hook scores, live DNS inspection, and screenshot OCR details.
+                Matched RAG signatures, live DNS inspection, and screenshot OCR details.
               </p>
             </div>
             {showForensics ? (
-              <ChevronUp className="h-5 w-5 text-slate-500 shrink-0" />
+              <ChevronUp className="h-5 w-5 text-slate-500 shrink-0" aria-hidden="true" />
             ) : (
-              <ChevronDown className="h-5 w-5 text-slate-500 shrink-0" />
+              <ChevronDown className="h-5 w-5 text-slate-500 shrink-0" aria-hidden="true" />
             )}
           </button>
 
@@ -755,44 +590,10 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                 </div>
               )}
 
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">5 Psychological &ldquo;Hook&rdquo; Triggers</h4>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {result.tactics.map((tactic) => {
-                    const active = tactic.score > 0;
-                    return (
-                      <div
-                        key={tactic.id}
-                        className={`rounded-xl border p-3.5 ${
-                          active ? 'border-rose-200 bg-rose-50/70' : 'border-slate-200 bg-slate-50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-900">{tactic.label}</span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                              active ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {tactic.score}%
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-xs text-slate-600">{tactic.description}</p>
-                        {tactic.matches.length > 0 && (
-                          <p className="mt-2 text-xs font-semibold text-rose-800 break-words">
-                            {tactic.matches[0]}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
               {result.urlInspections.length > 0 && (
                 <div>
                   <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-indigo-600" />
+                    <Globe className="h-4 w-4 text-indigo-600" aria-hidden="true" />
                     <h4 className="text-sm font-bold text-slate-900">Link &amp; Live DNS Forensics</h4>
                   </div>
                   <div className="mt-3 space-y-3">
@@ -839,143 +640,13 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
         </div>
       )}
 
-      {/* Pause & Ask My Family Co-Pilot (D1 Live Check-In) */}
-      <div className="rounded-2xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-sky-50 p-6 shadow-sm">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-indigo-600 p-2.5 text-white shrink-0">
-            <Users className="h-5 w-5" />
-          </div>
-          <div>
-            <h3 className="text-lg font-bold text-slate-900">Pause & Ask My Family (Live Verification)</h3>
-            <p className="mt-1 text-sm text-slate-600">
-              Scammers isolate you on purpose. Create a 1-tap check-in link so a trusted family member can review this alert and confirm whether to hang up.
-            </p>
-          </div>
-        </div>
-
-        {!familyRecord ? (
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Who is checking?</label>
-              <input
-                type="text"
-                value={userLabel}
-                onChange={(e) => setUserLabel(e.target.value)}
-                placeholder="e.g., Dad, Priya"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Caller / Sender claimed to be</label>
-              <input
-                type="text"
-                value={claimedIdentity}
-                onChange={(e) => setClaimedIdentity(e.target.value)}
-                placeholder="e.g., CBI Officer / SBI Bank"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Family Safe-Word Hint (optional)</label>
-              <input
-                type="text"
-                value={safeWordHint}
-                onChange={(e) => setSafeWordHint(e.target.value)}
-                placeholder="e.g., First pet name"
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-            <div className="sm:col-span-3 flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={handleCreateFamilyCheck}
-                disabled={creatingCheck}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
-              >
-                <Share2 className="h-4 w-4" />
-                {creatingCheck ? 'Creating Live Check-In...' : 'Create 1-Tap Family Check-In Link'}
-              </button>
-              {familyError && <span className="text-xs font-semibold text-rose-700">{familyError}</span>}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-bold text-slate-900">Live Check-In ID: {familyRecord.id}</span>
-              {familyRecord.status === 'pending' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
-                  Waiting for family reply (auto-refreshing)...
-                </span>
-              )}
-              {familyRecord.status === 'confirmed_scam' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white">
-                  FAMILY CONFIRMED: SCAM — HANG UP NOW
-                </span>
-              )}
-              {familyRecord.status === 'marked_safe' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  FAMILY VERIFIED: SAFE
-                </span>
-              )}
-            </div>
-
-            {familyRecord.responderName && (
-              <div className="rounded-lg bg-slate-50 p-3 border border-slate-200 text-sm">
-                <p className="font-semibold text-slate-900">
-                  Response from {familyRecord.responderName}:
-                </p>
-                <p className="mt-0.5 text-slate-700">
-                  {familyRecord.responderNote || 'Confirmed via PauseFirst Family Co-Pilot.'}
-                </p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={whatsappShareHref}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                Send via WhatsApp
-              </a>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(verifyUrl);
-                    setCopiedFamilyLink(true);
-                    setTimeout(() => setCopiedFamilyLink(false), 2000);
-                  } catch {
-                    // Ignore
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                {copiedFamilyLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedFamilyLink ? 'Link Copied' : 'Copy Check-In Link'}
-              </button>
-              <a
-                href={`/verify/${familyRecord.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
-              >
-                Open Family View
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            </div>
-          </div>
-        )}
-      </div>
+      <FamilyCheckInCard result={result} onFamilyCreated={onFamilyCreated} />
 
       {/* Official Helplines + 1930 Complaint Export */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <PhoneCall className="h-5 w-5 text-emerald-600" />
+            <PhoneCall className="h-5 w-5 text-emerald-600" aria-hidden="true" />
             <h3 className="text-lg font-bold text-slate-900">Verified Official Helplines</h3>
           </div>
           <button
@@ -985,12 +656,12 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
           >
             {copiedComplaint ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                 Copied 1930 Incident Summary
               </>
             ) : (
               <>
-                <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                <FileText className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
                 Copy 1930 / cybercrime.gov.in Report
               </>
             )}
@@ -1008,7 +679,7 @@ export function AnalysisReport({ result, simpleMode = false, onFamilyCreated }: 
                   className="mt-1 inline-flex items-center gap-1 text-base font-extrabold text-indigo-700 hover:underline break-all"
                 >
                   {item.value.replace('https://', '')}
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </a>
               ) : (
                 <a href={`tel:${item.value}`} className="mt-1 block text-xl font-extrabold text-rose-700 hover:underline">

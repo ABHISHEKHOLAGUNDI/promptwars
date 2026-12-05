@@ -11,11 +11,16 @@ import type { AnalysisResult, Env, FamilyVerificationRecord, RiskLevel } from '.
 
 const app = new Hono<{ Bindings: Env }>();
 
+const ANALYSIS_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_ANALYSIS_CACHE_ENTRIES = 100;
+const analysisCache = new Map<string, { result: AnalysisResult; expiresAt: number }>();
+
 app.use('*', async (c, next) => {
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(), geolocation=()');
 });
 
 const analyzeSchema = z
@@ -117,6 +122,20 @@ app.post('/api/analyze', async (c) => {
   }
 
   const { text, mode, url, imageDataUrl } = parsed.data;
+  const cacheKey = !imageDataUrl
+    ? `${mode}:${url ?? ''}:${text.toLowerCase().replace(/\s+/g, ' ').trim()}`
+    : null;
+  if (cacheKey) {
+    const cached = analysisCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return c.json({
+        ...cached.result,
+        checkId: createShortId('chk'),
+        analyzedAt: new Date().toISOString(),
+      });
+    }
+  }
+
   const checkId = createShortId('chk');
   const analyzedAt = new Date().toISOString();
 
@@ -207,6 +226,14 @@ app.post('/api/analyze', async (c) => {
       .run();
   } catch {
     // Non-fatal in case local DB hasn't been migrated yet
+  }
+
+  if (cacheKey && result.aiPowered) {
+    if (analysisCache.size >= MAX_ANALYSIS_CACHE_ENTRIES) {
+      const oldest = analysisCache.keys().next().value;
+      if (oldest) analysisCache.delete(oldest);
+    }
+    analysisCache.set(cacheKey, { result, expiresAt: Date.now() + ANALYSIS_CACHE_TTL_MS });
   }
 
   return c.json(result);
